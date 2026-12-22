@@ -1,0 +1,7 @@
+.venv/
+.env
+data/
+work/
+__pycache__/
+*.log
+*.dpapi
