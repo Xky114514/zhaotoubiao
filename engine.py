@@ -138,13 +138,12 @@ def compose(state):
     heads=cfg['outline']
     context={k:rpt[k] for k in ['number','buyer','budget','deadline','summary']}
     context.update(cfg)
-    writing_rules='\n'.join(read(Path(__file__).resolve().parent/'web/lib/bid-writing.json'))
     def batch(i):
         group=heads[i:i+4]
-        key=hashlib.sha256(json.dumps([context,i,MODEL,writing_rules],sort_keys=True).encode()).hexdigest()
+        key=hashlib.sha256(json.dumps([context,i,MODEL],sort_keys=True).encode()).hexdigest()
         dest=root/(key+'.json')
         if dest.exists():return read(dest)
-        res=ask(writing_rules,
+        res=ask('''按 requested 给出的章名依次撰写实际可编辑的中文投标初稿。返回 {"sections":[{"body":"分段正文，用换行分隔","refs":[页码数字]}]}，一章一个对象，不写标题或Markdown。refs只能选原文 evidence 中的页号。以投标人角度逐项回应具体要求，技术服务章节写明执行步骤、验收记录、异常处置，覆盖评分点，每项方案约400至700字。投标函、报价、证明类按原文格式草拟可填写文本。对于需证明的能力、已有设备、业绩、人员、证件、承诺、报价绝不声称已具备，缺失处用【待补充：具体事项】，不得拿预算当报价。拟议行动与已有事实分开。缺模板时提示核对原表。不复制评审方语气。''',
                 dict(project=context,requested=group,evidence=(ev:=retrieve(pages,group))),5200)
         if len(res['sections'])!=len(group):raise ValueError('模型返回的章节数有误，请重试')
         out=[]
