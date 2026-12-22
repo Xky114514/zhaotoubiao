@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>标研 · 招投标工作台</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e36;--mut:#647980;--line:#dfe8e8;--sea:#007e72;--pale:#e6f5f1}
+body{margin:0;color:var(--ink);background:#f4f7f8;font:14px/1.65 "Microsoft YaHei UI","PingFang SC",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,a{cursor:pointer;transition:background .16s,color .16s}
+button{background:none;border:0;padding:0;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+a{color:var(--sea);text-decoration:none}
+button:hover,a:hover{color:var(--sea)}
+button:disabled{opacity:.52;cursor:wait}
+input,select,textarea{border:1px solid #d5e0e1;border-radius:8px;padding:9px 12px;background:white;min-width:0;outline-color:#18988a}
+input,textarea{width:100%}textarea{resize:vertical}
+svg{width:18px;height:18px;flex-shrink:0;vertical-align:middle;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,p{margin:0}h1{font-size:27px;letter-spacing:.5px}h2{font-size:18px}h3{font-size:16px}
+small,.sub{color:var(--mut);font-size:13px}
+aside{position:fixed;inset:0 auto 0 0;width:216px;background:#112d34;color:#b4cbcf;padding:28px 16px 20px;display:flex;flex-direction:column;gap:6px;z-index:3}
+.brand{color:white;display:flex;gap:12px;align-items:center;margin:0 9px 34px;font-size:22px;font-weight:bold;letter-spacing:2px}
+.brand small{font-size:10px;letter-spacing:1.4px;color:#96b6b9;display:block;line-height:1.1}
+.logo{display:grid;place-items:center;width:37px;height:37px;border-radius:11px;background:#68dfc7;color:#10363c}
+.logo svg{width:26px;height:26px;stroke-width:2.2}
+.nav{text-align:left;justify-content:flex-start;padding:12px 15px;border-radius:8px;gap:13px;font-size:15px;color:#c1d4d6}
+.nav:hover,.nav.on{background:#21494e;color:white}.nav.on svg{color:#6fe0ca}
+.recent{font-size:12px;color:#88a8ab;border-top:1px solid #ffffff1a;margin:22px 8px 6px;padding:21px 6px 2px}
+#history{overflow:auto}.hist{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;width:100%;padding:9px 13px;font-size:13px;text-align:left}
+.hist:hover{color:white}
+.status{margin-top:auto;padding:15px 10px 0;border-top:1px solid #ffffff1a;font-size:13px}
+.status small{color:#90aeb2;display:block;margin-left:17px;font-size:12px}
+.dot{display:inline-block;height:7px;width:7px;border-radius:50%;background:#6addbc;margin-right:10px}
+main{margin-left:216px}
+header{background:white;height:66px;border-bottom:1px solid var(--line);padding:0 4.5%;display:flex;align-items:center;justify-content:space-between}
+header span{font-weight:600}
+.row,.between{display:flex;align-items:center;gap:12px}.between{justify-content:space-between}.wrap{flex-wrap:wrap}
+.primary,.outline{border-radius:8px;background:var(--sea);color:white;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 18px;font-weight:500;white-space:nowrap}
+.primary:hover{background:#00685f;color:white}.outline{border:1px solid #cfdddd;color:#20434b;background:white}
+.outline:hover{border-color:#79bab2;background:#f6fffd}header .outline{padding:7px 13px;font-size:13px}
+#app{max-width:1280px;margin:auto;padding:30px 4.5% 65px}
+.hero{position:relative;isolation:isolate;background:linear-gradient(115deg,#e2f4ef,#e5f3f3 63%,#c1e7e0);padding:29px 34px 25px;overflow:hidden;border:1px solid #cfe7e3;border-radius:16px}
+.hero:before,.hero:after{content:"";position:absolute;width:650px;height:400px;z-index:-1;right:-195px;top:-136px;transform:rotate(-28deg);background:repeating-radial-gradient(ellipse at 60% 100%,transparent 0px 9px,#65b8ae40 10px 11px,transparent 12px 16px);border-radius:60%;mask-image:linear-gradient(90deg,transparent,#000)}
+.hero:after{transform:rotate(29deg);top:-175px;right:-238px}
+.hero p{color:#4d7173;margin:2px 0 20px}
+.searchbox{background:white;padding:7px;display:flex;border-radius:12px;align-items:center;box-shadow:0 4px 16px #164d5110;border:1px solid #c2deda;gap:6px}
+.searchbox:focus-within{border-color:var(--sea)}
+.searchbox>svg{margin-left:12px;color:var(--sea);width:21px;height:21px}
+.searchbox input,.searchbox select{border:0;outline:none}.searchbox input{font-size:15px;flex:1;padding:10px 6px}
+.searchbox select{max-width:126px;border-radius:0;border-left:1px solid var(--line);padding:3px 8px;font-size:13px}
+.searchbox button{padding:11px 24px;margin-left:7px}
+.chips{margin-top:15px;display:flex;align-items:center;gap:10px;font-size:13px;color:#587878;flex-wrap:wrap}
+.chips button{padding:3px 10px;background:#ffffffa6;border:1px solid #d4e8e3;border-radius:6px;color:#315e5d}
+.chips button:hover{background:white}
+.panel,.card{background:white;border:1px solid var(--line);border-radius:13px}
+.card{display:flex;align-items:center;gap:15px;padding:19px 21px;text-align:left;justify-content:flex-start}
+.card:hover{box-shadow:0 4px 16px #164d5109;border-color:#a0cfc8}
+.card strong{font-size:16px;display:block;margin-bottom:2px}
+.card>svg{margin-left:auto;color:#789294}
+.blockicon{width:43px;height:43px;flex:none;border-radius:11px;display:grid;place-items:center;color:var(--sea);background:var(--pale)}
+.blockicon svg{width:23px;height:23px}.blue{background:#ebf0fc;color:#426cc4}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:17px 0 27px}
+.panel{padding:24px;margin-top:16px}
+.list{padding:0;overflow:hidden}
+.list .head{padding:17px 22px}
+.list .item{width:100%;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) 120px 108px 78px;gap:12px;align-items:center;border-top:1px solid #e9eeee;padding:17px 22px}
+.list button.item:hover{background:#f6fbfa}
+.list .labels{background:#f7f9fa;font-size:13px;color:var(--mut);padding-block:10px}
+.item strong{display:block;font-weight:600;font-size:15px}
+.item small{display:block;margin-top:5px}.item .amount{font-weight:600}
+.tag{display:inline-block;color:var(--sea);font-size:12px;font-weight:500;padding:2px 7px;background:var(--pale);border-radius:5px}
+.text{color:var(--sea);font-weight:500}.right{text-align:right}
+.notice{font-size:13px;color:#856024;background:#fff7e7;border-radius:8px;padding:12px 15px;margin:16px 0}
+.center{text-align:center;padding:40px 12px}
+label{display:block;font-weight:600;margin-bottom:14px}
+label input,label textarea{display:block;margin-top:7px;font-weight:400}
+.drop{border:1.5px dashed #9cbfbe;padding:40px 12px;text-align:center;background:#f5fbfa;border-radius:12px;cursor:pointer}
+.drop:hover{border-color:var(--sea)}.drop svg{height:34px;width:34px;color:var(--sea);display:block;margin:0 auto 10px}
+dialog{border:0;border-radius:15px;width:min(620px,94%);padding:27px;color:var(--ink);max-height:88vh;box-shadow:0 16px 80px #132e3c2e}
+dialog::backdrop{background:#0c27375c}
+pre{font-family:inherit;white-space:pre-wrap;word-break:break-word;font-size:14px}
+dl{display:grid;grid-template-columns:95px 1fr;gap:10px 8px}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
+.tabs{margin-top:20px;display:flex;gap:20px;align-items:center;border-bottom:1px solid #d3dfe0}
+.tabs button{padding:9px 2px}.tabs .active{color:var(--sea);border-bottom:3px solid var(--sea);font-weight:600}
+.clause{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.clause p{margin-top:6px;line-height:1.9}
+details{padding:10px 0;border-bottom:1px solid var(--line)}summary{cursor:pointer;font-weight:600}
+progress{width:100%;accent-color:var(--sea);margin:15px 0}
+.editor{display:grid;grid-template-columns:235px minmax(0,1fr);gap:16px}
+.editor nav{position:sticky;top:8px;max-height:85vh;overflow:auto;align-self:start;padding:12px}
+.editor nav a{display:block;padding:6px 5px;font-size:13px;color:#33515a}.editor nav a:hover{background:#eff8f6}
+.editor textarea{line-height:1.95;padding:18px;font-size:15px;margin-top:12px}
+.action{position:sticky;bottom:0;background:#f4f7f8ee;padding:12px 0;z-index:1}
+#toast{position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#173e42;color:white;z-index:10;padding:11px 25px;border-radius:10px}
+@media(max-width:1050px){aside{width:180px}main{margin-left:180px}.list .item{grid-template-columns:minmax(0,1fr) 95px 90px}.last{display:none}.card{padding:13px;gap:10px}.hero{padding:23px}.editor{display:block}.editor nav{display:none}}
+@media(max-width:800px){aside{position:static;width:auto;flex-direction:row;align-items:center;padding:11px}.brand{margin:0 auto 0 0;font-size:18px;gap:7px}.nav{font-size:13px;padding:8px;gap:4px}.recent,#history,.status,.brand small,.nav svg,header span{display:none}main{margin:0}header{height:50px;justify-content:end}#app{padding:15px 4%}.grid{grid-template-columns:1fr;gap:10px}.searchbox{flex-wrap:wrap}.searchbox input{flex-basis:80%;font-size:14px}.searchbox button{margin-left:auto;padding:7px 12px}.hero{padding:18px 14px}.hero h1,h1{font-size:22px}.hero p{font-size:13px}.list .item{grid-template-columns:1fr auto;padding:15px;gap:5px}.item>:nth-child(3){display:none}.panel:not(.list){padding:16px}.list .head{padding:13px}.chips{gap:5px}.primary,.outline{padding:8px 12px}.tabs{gap:12px}.row,.between{flex-wrap:wrap}}
+.action{top:0;bottom:auto}.editor nav{top:78px} #history{scrollbar-width:thin}@media(max-width:800px){.nav{font-size:12px}.brand{font-size:16px}} </style></head>
+<body><aside><div class="brand"><div class="logo" data-icon="logo"></div><div>标研<small>BID STUDIO</small></div></div>
+<button class="nav" data-act="home"><i data-icon="search"></i>智能搜标</button>
+<button class="nav" data-act="upload"><i data-icon="write"></i>标书编写</button>
+<div class="recent">最近任务</div><div id="history"></div>
+<div class="status"><span class="dot"></span>在线工作台<small id="model">DeepSeek</small></div></aside>
+<main><header><span id="crumb">智能搜标</span><button class="outline" data-act="upload"><i data-icon="upload"></i>导入招标文件</button></header>
+<div id="app"></div></main>
+<dialog id="modal"></dialog><div id="toast" hidden></div>
+<script type="module" src="/ui.js"></script></body></html>

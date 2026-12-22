@@ -1,0 +1,5 @@
+{
+ "framework":null,"buildCommand":"npm run build","outputDirectory":"dist",
+ "regions":["sin1"],"functions":{"api/*.js":{"maxDuration":60}},
+ "headers":[{"source":"/(.*)","headers":[{"key":"X-Content-Type-Options","value":"nosniff"},{"key":"X-Frame-Options","value":"DENY"},{"key":"Referrer-Policy","value":"no-referrer"},{"key":"Content-Security-Policy","value":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"}]}]
+}
