@@ -17,7 +17,12 @@ export async function extract(file,progress){
   const xml=new DOMParser().parseFromString(strFromU8(doc),'application/xml')
   let buf=''
   for(const p of xml.getElementsByTagNameNS('*','p')){
-   buf+=Array.from(p.getElementsByTagNameNS('*','t'),t=>t.textContent).join('')+'\n'
+   for(const el of p.getElementsByTagNameNS('*','*')){
+    if(el.localName==='t')buf+=el.textContent
+    if(el.localName==='br'||el.localName==='cr')buf+='\n'
+    if(el.localName==='tab')buf+='\t'
+   }
+   buf+='\n'
    while(buf.length>1800){push(buf.slice(0,1800));buf=buf.slice(1800)}
   }
   if(buf.trim())push(buf)
