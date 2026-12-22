@@ -72,7 +72,7 @@ function upload(title=''){
  app.innerHTML=`<h1>导入招标文件</h1><div class="panel">
  ${title?'<h3>'+esc(title)+'</h3><p class="sub">请确认上传的文件与所选公告一致。</p><br>':''}
  <label class="drop" id="drop">${icon('upload')}<span id="filename">点击或拖放文件到这里</span><p class="sub">PDF、DOCX · 最大 300 MB · 扫描版 PDF 支持本地 OCR</p><input type="file" id="file" accept=".docx,.pdf" hidden style="display:none"></label>
- <p class="sub">原文件仅在浏览器读取，刷新或关闭页面将清空任务，请及时下载。默认通过服务端将相关文字片段发送给 DeepSeek。全站每天共享 15 次模型请求，超限后自动改用本地规则。<br><label><input id="offline" type="checkbox" style="width:auto"> 仅在浏览器中提取和生成，不发送内容给模型</label></p><br>
+ <p class="sub">原文件仅在浏览器读取，刷新或关闭页面将清空任务，请及时下载。默认通过服务端将相关文字片段发送给 DeepSeek。模型服务不可用时，自动改用本地规则生成提纲。<br><label><input id="offline" type="checkbox" style="width:auto"> 仅在浏览器中提取和生成，不发送内容给模型</label></p><br>
  <div class="between">${btn('demo','查看龙华配送历史样本')}${btn('parse','开始解析','primary')}</div></div>`
  let f=$('#file'),drop=$('#drop')
  f.onchange=()=>$('#filename').textContent=f.files[0]?.name||'点击选择文件'
@@ -106,7 +106,6 @@ function renderJob(){
  app.innerHTML=`<div class="between wrap"><h2>${esc(r.name)}</h2>${link(source(job.id),'查看原件')}</div>
  <p class="sub">${esc(job.file)}　·　${r.count} ${r.unit}　·　${r.chars.toLocaleString()} 字符　·　OCR ${r.ocr} 页</p>
  ${job.note?'<div class="notice">'+esc(job.note)+'</div>':''}
- ${job.remaining!=null?'<p class="sub">本次调用后全站今日剩余模型请求 '+esc(job.remaining)+' / 15 次，北京时间零点重置。</p>':''}
  ${job.project?'<p>关联公告　'+esc(job.project)+'（请核对文件与公告是否一致）</p>':''}
  ${job.id==='longhua'?'<p class="notice">历史实测样本，仅供试用。当前查看已生成内容，不消耗模型额度。'+btn('reparse','重新解析为新任务（调用模型）')+'</p>':''}
  ${r.empty.length?'<p class="notice">以下位置未提取文字，请核对原件。'+r.empty.join('、')+'</p>':''}

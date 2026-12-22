@@ -1,4 +1,4 @@
-import {today} from '../lib/quota.js'
+const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
 async function search(args){
  const headers={Accept:'application/json, text/event-stream','Content-Type':'application/json'}
  const signal=AbortSignal.timeout(22000)

@@ -14,7 +14,6 @@
   "type": "module",
   "dependencies": {
     "@tesseract.js-data/chi_sim": "^1.0.0",
-    "@vercel/blob": "^3.0.1",
     "docx": "^9.19.0",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.4",

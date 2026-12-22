@@ -24,8 +24,7 @@ function local(j,reason){
 async function model(j,kind,input){
  if(j.offline||j.fallback)return
  try{
-  const {data,remaining}=await post('/api/model',{kind,input})
-  j.remaining=remaining
+  const {data}=await post('/api/model',{kind,input})
   return data
  }catch(e){local(j,e.message)}
 }
@@ -99,7 +98,7 @@ function run(j,phase){
 }
 export async function client(path,body){
  if(path==='/api/search')return post(path,body)
- if(path==='/api/jobs')return {rows:[...jobs.values()].filter(x=>x.id!=='longhua').reverse(),model:'DeepSeek · 15 次/天',demo:true}
+ if(path==='/api/jobs')return {rows:[...jobs.values()].filter(x=>x.id!=='longhua').reverse(),model:'DeepSeek',demo:true}
  if(path==='/api/upload'){
   const src=body.get('file'),id=crypto.randomUUID()
   const j={id,src,file:src.name,project:body.get('project'),url:URL.createObjectURL(new Blob([src],{type:/\.pdf$/i.test(src.name)?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})),offline:body.get('offline')==='1'}
