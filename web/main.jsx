@@ -34,7 +34,7 @@ const nav = [
   ['guide', '接入说明', SquareTerminal],
 ]
 function App() {
-  const [page, setPage] = useState(import.meta.env.VITE_PREVIEW === '1' ? 'work' : 'tasks'),
+  const [page, setPage] = useState('tasks'),
     [query, setQuery] = useState({ text: '', state: '' }),
     [meta, setMeta] = useState(null),
     [projects, list] = useState([]),
@@ -186,7 +186,7 @@ function App() {
         <div className="navLabel">工作空间</div>
         <nav>
           {nav
-            .filter(([id]) => id !== 'guide' && (!meta.hosted || ['work', 'debug'].includes(id)))
+            .filter(([id]) => id !== 'guide' && (!meta.hosted || ['tasks', 'work', 'debug'].includes(id)))
             .map(([id, name, Icon]) => (
               <button
                 key={id}
@@ -261,12 +261,12 @@ function App() {
               <BookOpen />
               使用指南
             </button>
-            {!meta.hosted && (
+            {(!meta.hosted || meta.login) && (
               <button
                 className="icon"
                 title="退出登录"
                 onClick={async () => {
-                  await fetch('/admin/session', {
+                  await fetch(meta.hosted ? '/api/session' : '/admin/session', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ logout: true }),

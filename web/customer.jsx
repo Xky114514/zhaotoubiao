@@ -422,7 +422,7 @@ export function Login() {
         onSubmit={async (e) => {
           e.preventDefault()
           const key = e.currentTarget.elements.key.value.trim()
-          const res = await fetch('/admin/session', {
+          const res = await fetch(import.meta.env.VITE_PREVIEW === '1' ? '/api/session' : '/admin/session', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ key }),
@@ -435,17 +435,23 @@ export function Login() {
         <h1>研发管理后台</h1>
         <label>
           管理员密钥
-          <input name="key" type="password" required autoFocus placeholder="请输入本机管理员密钥" />
+          <input name="key" type="password" required autoFocus placeholder="请输入管理员密钥" />
         </label>
-        <small>默认密钥保存在项目的 .local/admin.key 文件中。自定义部署请使用管理员配置的密钥。</small>
+        <small>
+          {import.meta.env.VITE_PREVIEW === '1'
+            ? '请使用云端工作区管理员密钥。'
+            : '默认密钥保存在项目的 .local/admin.key 文件中。自定义部署请使用管理员配置的密钥。'}
+        </small>
         {error && <p className="amber">{error}</p>}
         <button className="primary">
           进入工作空间
           <ArrowRight />
         </button>
-        <a href="/" className="brand">
-          返回客户入口
-        </a>
+        {import.meta.env.VITE_PREVIEW !== '1' && (
+          <a href="/" className="brand">
+            返回客户入口
+          </a>
+        )}
       </form>
     </div>
   )

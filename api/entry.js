@@ -1,3 +1,9 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { overview, render } from '../core/bids.js'
+import { coverage } from '../core/document.js'
+import { projectTrace } from '../core/trace.js'
+import { scrub } from '../core/ledger.js'
+import { replayCall } from '../core/agents.js'
 import { get as readBlob, put as saveBlob } from '@vercel/blob'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { scoped, put, get, message } from '../core/store.js'
@@ -16,7 +22,38 @@ import {
 } from '../core/workflow.js'
 import { seed, datasets, evaluate, candidate, publish } from '../core/eval.js'
 
-const key = 'bid-studio/preview-v1.json.gz'
+const production = process.env.VERCEL_ENV === 'production'
+const key = production ? 'bid-studio/production-v1.json.gz' : 'bid-studio/preview-v1.json.gz'
+function authorize(req, res, resource) {
+  const secret = process.env.BID_ADMIN_KEY
+  if (!secret) {
+    res.status(503).json({ error: '未配置云端登录' })
+    return false
+  }
+  const sign = (v) => createHmac('sha256', secret).update(v).digest('hex')
+  const equal = (a, b) => timingSafeEqual(Buffer.from(sign(a)), Buffer.from(sign(b)))
+  if (resource === 'session' && req.method === 'POST') {
+    const logout = req.body?.logout
+    if (!logout && !equal(String(req.body?.key || ''), secret)) {
+      res.status(401).json({ error: '密钥无效' })
+      return false
+    }
+    const expires = String(Date.now() + 86400000)
+    res.setHeader(
+      'Set-Cookie',
+      '__Host-bid=' +
+        (logout ? '' : expires + '.' + sign('session:' + expires)) +
+        '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' +
+        (logout ? 0 : 86400),
+    )
+    res.json({ ok: true })
+    return false
+  }
+  const cookie = req.headers.cookie?.match(/(?:^|;\s*)__Host-bid=(\d+)\.([a-f0-9]{64})(?:;|$)/)
+  if (cookie && Number(cookie[1]) > Date.now() && equal(cookie[2], sign('session:' + cookie[1]))) return true
+  res.status(401).json({ error: '请登录管理后台' })
+  return false
+}
 async function advance(task, cmd) {
   try {
     const p = await run(task.project, cmd, true)
@@ -32,12 +69,27 @@ async function advance(task, cmd) {
   }
 }
 export async function route(method, url, b = {}) {
-  const [type, id, op] = url.replace(/^\/api\//, '').split('/')
+  const [type, id, op, sub, node] = url.replace(/^\/api\//, '').split('/')
   if (method === 'GET') {
     switch (type) {
+      case 'overview':
+        return { rows: overview(), usage: {} }
       case 'meta':
-        return { prompts, modelDefault, availability, langfuse: await langfuseStatus(true), hosted: true }
+        return {
+          prompts,
+          modelDefault,
+          availability,
+          langfuse: await langfuseStatus(true),
+          hosted: true,
+          role: 'admin',
+          traceSummary: true,
+          login: production,
+        }
       case 'projects':
+        if (op === 'trace' && sub === 'summary') return projectTrace(id)
+        if (op === 'trace' && sub === 'nodes' && node) return projectTrace(id, node)
+        if (op === 'trace' && sub === 'coverage') return coverage(view(id))
+        if (op === 'draft.docx') return (await render(id)).bytes
         if (op === 'draft.md') return exportDraft(id)
         if (op === 'candidate') return candidate(id)
         return id ? view(id) : projects()
@@ -52,6 +104,8 @@ export async function route(method, url, b = {}) {
     }
   }
   if (method === 'POST') {
+    if (type === 'calls' && op === 'replay')
+      return put('task', { status: 'done', resultId: (await replayCall(id, b.config)).id })
     if (type === 'split') return split(b.markdown)
     if (type === 'projects' && !id)
       return createProject({ name: b.name, markdown: b.markdown, config: b.config })
@@ -83,8 +137,8 @@ export async function initialize() {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
-  // Only protected Vercel previews may use this shared single-team workspace.
-  if (process.env.VERCEL_ENV !== 'preview') return res.status(403).json({ error: '仅限受保护的预览环境' })
+  if (!production && process.env.VERCEL_ENV !== 'preview')
+    return res.status(403).json({ error: '仅限云端工作区' })
   if (req.headers.origin && req.headers.origin !== 'https://' + req.headers.host)
     return res.status(403).json({ error: '禁止跨站请求' })
   if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json'))
@@ -93,6 +147,7 @@ export default async function handler(req, res) {
     const url = new URL(req.url, 'https://localhost')
     const path = req.query?.path || url.searchParams.get('path') || url.pathname
     const resource = String(path).replace(/^\/?api\//, '')
+    if (production && !authorize(req, res, resource)) return
     if (resource === 'meta') return res.json(await route('GET', 'meta'))
     const stored = await readBlob(key, { access: 'private', useCache: false })
     const docs = stored
@@ -112,12 +167,17 @@ export default async function handler(req, res) {
       }
       return value
     })
+    if (Buffer.isBuffer(result)) {
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      res.setHeader('Content-Disposition', 'attachment; filename="draft.docx"')
+      return res.send(result)
+    }
     if (typeof result === 'string') {
       res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
       res.setHeader('Content-Disposition', 'attachment; filename="draft.md"')
       return res.send(result)
     }
-    return res.json(result)
+    return res.json(scrub(result))
   } catch (e) {
     if (e.name === 'BlobPreconditionFailedError')
       return res.status(409).json({ error: '另一个任务已保存变更，请刷新后重试' })
