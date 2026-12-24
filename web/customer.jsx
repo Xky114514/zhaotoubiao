@@ -104,6 +104,7 @@ function Art() {
     </svg>
   )
 }
+const hosted = import.meta.env.VITE_PREVIEW === '1'
 const storage = 'bid-chat-v1'
 const steps = ['queued', 'analyze', 'outline', 'review', 'write', 'assess', 'delivery']
 const names = ['正在排队', '读标分析', '拟定目录', '审核目录', '撰写正文', '全文复核', '组装交付']
@@ -114,7 +115,7 @@ async function request(data) {
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify(data),
   })
-  if (!r.ok) throw Error((await r.json()).error)
+  if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || '服务暂时不可用，请稍后重试')
   return data.action === 'download' ? r.blob() : r.json()
 }
 export function Customer() {
@@ -126,6 +127,7 @@ export function Customer() {
     [modal, setModal] = useState(''),
     [drag, setDrag] = useState(false)
   const ref = useRef(null)
+  const [credential, setCredential] = useState(() => sessionStorage.getItem('client-key'))
   const complete = ['done', 'pending'].includes(bid?.status),
     halt = ['failed', 'blocked'].includes(bid?.status)
   function change(next) {
@@ -138,11 +140,15 @@ export function Customer() {
   }
   useEffect(() => {
     if (!id || complete || bid?.status === 'failed') return
+    if (hosted && !credential) {
+      setModal('key')
+      return
+    }
     let active = true,
       timer
     async function load() {
       try {
-        const state = await request({ action: 'status', id })
+        const state = await request({ action: 'status', id, advance: hosted })
         if (active) {
           setBid(state)
           fail('')
@@ -157,10 +163,15 @@ export function Customer() {
       active = false
       clearTimeout(timer)
     }
-  }, [id, complete, halt, bid?.status])
+  }, [id, complete, bid?.status === 'failed', credential])
   async function upload(f) {
     setDrag(false)
     if (!f || busy) return
+    if (hosted && !credential) {
+      setModal('key')
+      fail('请先填写客户凭证，再选择文件上传。')
+      return
+    }
     setBusy(true)
     fail('')
     try {
@@ -222,6 +233,7 @@ export function Customer() {
           )}
           <button className="plain" title="客户凭证" aria-label="客户凭证" onClick={() => setModal('key')}>
             <KeyRound />
+            {hosted && !id && '客户凭证'}
           </button>
           <button onClick={() => setModal('history')}>
             <History />
@@ -285,7 +297,8 @@ export function Customer() {
             </button>
             <div className="customer-note">
               <LockKeyhole size={14} />
-              上传后自动开始处理。模型模式会将必要材料发送至配置的网关。
+              {hosted ? '首次上传请先填写客户凭证。' : '上传后自动开始处理。'}
+              模型模式会将必要材料发送至配置的网关。
             </div>
           </>
         ) : (
@@ -362,7 +375,11 @@ export function Customer() {
                     )}
                   </>
                 ) : (
-                  <p className="muted">可离开此页面，稍后在历史任务中查看结果。</p>
+                  <p className="muted">
+                    {hosted
+                      ? '请保持页面打开。关闭后可从历史任务继续生成。'
+                      : '可离开此页面，稍后在历史任务中查看结果。'}
+                  </p>
                 )}
               </div>
             </div>
@@ -395,7 +412,14 @@ export function Customer() {
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              sessionStorage.setItem('client-key', e.currentTarget.elements.token.value.trim())
+              const token = e.currentTarget.elements.token.value.trim()
+              sessionStorage.setItem('client-key', token)
+              if (hosted) {
+                setCredential(token)
+                fail('')
+                setModal('')
+                return
+              }
               localStorage.removeItem(storage)
               localStorage.removeItem('bid-submit')
               setPast([])
@@ -403,8 +427,16 @@ export function Customer() {
             }}
           >
             <label>
-              本机演示可留空，凭证仅在本次浏览器会话使用。
-              <input type="password" name="token" autoComplete="off" />
+              {hosted
+                ? '请输入管理员提供的客户凭证，凭证仅在本次浏览器会话使用。'
+                : '本机演示可留空，凭证仅在本次浏览器会话使用。'}
+              <input
+                type="password"
+                pattern={hosted ? '[^ ]+' : undefined}
+                required={hosted}
+                name="token"
+                autoComplete="off"
+              />
             </label>
             <button className="primary">应用</button>
           </form>
@@ -447,11 +479,9 @@ export function Login() {
           进入工作空间
           <ArrowRight />
         </button>
-        {import.meta.env.VITE_PREVIEW !== '1' && (
-          <a href="/" className="brand">
-            返回客户入口
-          </a>
-        )}
+        <a href="/" className="brand">
+          返回客户入口
+        </a>
       </form>
     </div>
   )

@@ -60,7 +60,7 @@ function Metrics({ values }) {
     </div>
   )
 }
-function Overview({ meta, data, go, query, setQuery, reload }) {
+function Overview({ data, go, query, setQuery, reload }) {
   const table = useRef(null)
   useLayoutEffect(() => {
     if (query.scroll) window.scrollTo(0, query.scroll)
@@ -112,12 +112,10 @@ function Overview({ meta, data, go, query, setQuery, reload }) {
             <RefreshCw />
             刷新
           </button>
-          {!meta.hosted && (
-            <a className="button" target="_blank" href="/">
-              客户入口
-              <ExternalLink />
-            </a>
-          )}
+          <a className="button" target="_blank" href="/">
+            客户入口
+            <ExternalLink />
+          </a>
         </div>
       </div>
 

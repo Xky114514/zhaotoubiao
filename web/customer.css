@@ -207,6 +207,8 @@
     font-size: 16px;
   }
   .customer-top {
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 18px 12px;
   }
   .customer-top button {

@@ -112,7 +112,7 @@ function log(b, type, info = {}) {
 function save(b, changes) {
   return put('bid', { ...b, ...changes })
 }
-export function submit(tenant, body) {
+export function submit(tenant, body, enqueue = wake) {
   const { key, filename } = z
     .object({
       key: z.string().min(8).max(160),
@@ -165,7 +165,7 @@ export function submit(tenant, body) {
     log(b, '受理文件', { digest, sections: p.sections.length, release: release.id })
     return b
   })
-  wake()
+  enqueue?.()
   return b
 }
 export function status(b) {
@@ -211,7 +211,7 @@ export function status(b) {
         : {}),
   }
 }
-export function retry(id, internal = false) {
+export function retry(id, internal = false, enqueue = wake) {
   const b = atomic(() => {
     const b = get('bid', id)
     check(project(id).status !== 'running', '项目正在运行')
@@ -232,7 +232,7 @@ export function retry(id, internal = false) {
     log(next, '重新排队')
     return next
   })
-  wake()
+  enqueue?.()
   return b
 }
 export async function render(id) {
@@ -302,7 +302,7 @@ function nextFix(p, b, stage) {
     command: { stage: target, nodes, feedback: JSON.stringify(issues).slice(0, 6000) },
   }
 }
-async function processBid(b) {
+async function processBid(b, slice = false) {
   const id = b.id,
     p0 = project(id)
   await within(
@@ -313,8 +313,10 @@ async function processBid(b) {
         return save(b, { status: 'done', finished: now() })
       for (;;) {
         if ((p.status === 'failed' && p.pending) || p.status === 'checkpoint')
-          p = await run(id, { resume: true })
-        else if (b.command || !['blocked', 'done'].includes(p.status)) p = await run(id, b.command || {})
+          p = await run(id, { resume: true }, slice)
+        else if (b.command || !['blocked', 'done'].includes(p.status))
+          p = await run(id, b.command || {}, slice)
+        if (p.status === 'checkpoint') return
         if (p.status === 'done') return deliver(b)
         const stage = p.active.assess ? 'assess' : 'review'
         const fix = nextFix(p, b, stage)
@@ -327,9 +329,23 @@ async function processBid(b) {
             error: '达到修订上限或问题重复',
           })
         b = save(b, fix)
+        if (slice) return
       }
     },
   )
+}
+// Serverless requests persist one checkpoint at a time in the private workspace.
+export async function advanceBid(b) {
+  if (!['queued', 'running'].includes(b.status)) return b
+  if (b.status === 'queued') b = save(b, { status: 'running', started: b.started || now() })
+  try {
+    await processBid(b, true)
+  } catch (e) {
+    const latest = get('bid', b.id)
+    log(latest, '生成中断', { error: message(e) })
+    save(latest, { status: 'failed', error: message(e), finished: now() })
+  }
+  return get('bid', b.id)
 }
 let draining = false
 export function wake() {

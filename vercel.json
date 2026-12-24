@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "functions": { "api/entry.js": { "maxDuration": 300, "includeFiles": "samples/*.md" } },
   "rewrites": [
+    { "source": "/v1/bids", "destination": "/api/entry?path=customer" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/api/:path*", "destination": "/api/entry?path=:path*" }
   ],

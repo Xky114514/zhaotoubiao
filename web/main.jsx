@@ -319,5 +319,5 @@ function App() {
   )
 }
 createRoot(document.getElementById('root')).render(
-  location.pathname.startsWith('/admin') || import.meta.env.VITE_PREVIEW === '1' ? <App /> : <Customer />,
+  location.pathname.startsWith('/admin') ? <App /> : <Customer />,
 )

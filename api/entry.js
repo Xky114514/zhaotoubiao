@@ -1,13 +1,14 @@
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
+import { customerRequest, customerTenant } from '../core/cloud-customer.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { policy, activeRelease, newRelease, activate, render } from '../core/bids.js'
+import { advanceBid, retry, policy, activeRelease, newRelease, activate, render } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
 import { scrub } from '../core/ledger.js'
 import { replayCall } from '../core/agents.js'
 import { get as readBlob, put as saveBlob } from '@vercel/blob'
 import { gzipSync, gunzipSync } from 'node:zlib'
-import { scoped, related, put, get, message } from '../core/store.js'
+import { scoped, find, related, put, get, message } from '../core/store.js'
 import { check, split } from '../core/source.js'
 import { prompts, modelDefault, availability } from '../core/model.js'
 import { flush, langfuseStatus } from '../core/langfuse.js'
@@ -135,6 +136,9 @@ export async function route(method, url, b = {}) {
         policy: policy(),
       })
     }
+    if (type === 'projects' && op === 'deliver') return advanceBid(retry(id, true, null))
+    if (type === 'projects' && ['run', 'restore'].includes(op))
+      check(!['queued', 'running'].includes(find('bid', id)?.status), '客户任务正在运行')
     if (type === 'projects' && op === 'restore') return restore(id, b.version)
     if (type === 'projects' && op === 'run') return advance({ project: id, kind: 'workflow' }, b)
     if (type === 'tasks' && op === 'advance') {
@@ -173,7 +177,11 @@ export default async function handler(req, res) {
     const url = new URL(req.url, 'https://localhost')
     const path = req.query?.path || url.searchParams.get('path') || url.pathname
     const resource = String(path).replace(/^\/?api\//, '')
-    if (production && !authorize(req, res, resource)) return
+    const customer = resource === 'customer'
+    const tenant = customer && customerTenant(req.headers.authorization)
+    if (customer) {
+      if (req.method !== 'POST' || !tenant) return res.status(401).json({ error: '请填写有效的客户访问凭证' })
+    } else if (production && !authorize(req, res, resource)) return
     if (resource === 'meta') return res.json(await route('GET', 'meta'))
     const stored = await readBlob(key, { access: 'private', useCache: false })
     const docs = stored
@@ -181,10 +189,11 @@ export default async function handler(req, res) {
       : {}
     const result = await scoped(docs, async () => {
       if (!stored) await initialize()
-      const value = await route(req.method, resource, req.body)
-      if (req.method === 'POST')
+      const result = customer ? await customerRequest(tenant, req.body) : null
+      const value = customer ? result.value : await route(req.method, resource, req.body)
+      if (!customer && req.method === 'POST')
         put('audit', { who: 'admin', action: 'POST', allowed: true, target: '/api/' + resource }, true)
-      if (req.method === 'POST' || !stored) {
+      if (!stored || (customer ? result.changed : req.method === 'POST')) {
         const payload = gzipSync(JSON.stringify(docs))
         await saveBlob(key, payload, {
           access: 'private',
@@ -209,7 +218,7 @@ export default async function handler(req, res) {
   } catch (e) {
     if (e.name === 'BlobPreconditionFailedError')
       return res.status(409).json({ error: '另一个任务已保存变更，请刷新后重试' })
-    return res.status(400).json({ error: message(e) })
+    return res.status(e.status || 400).json({ error: message(e) })
   } finally {
     await flush()
   }
