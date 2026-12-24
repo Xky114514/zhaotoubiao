@@ -93,8 +93,7 @@
   width: 28px;
   height: 28px;
 }
-.drop-inner button,
-.attachment button {
+.drop-inner button {
   margin-left: auto;
   padding: 13px 21px;
   border-radius: 10px;
@@ -136,8 +135,7 @@
   text-align: left;
   padding: 40px 0;
 }
-.client-file,
-.attachment {
+.client-file {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -170,7 +168,7 @@
 }
 .progress-steps {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   margin: 30px 0;
   color: #7c8b86;
   font-size: 13px;
@@ -198,9 +196,28 @@
   background: var(--green);
   color: white;
 }
-.attachment {
-  width: auto;
-  margin: 12px 0;
+.analysis-result h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--green);
+}
+.analysis-result details {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.analysis-result summary {
+  padding: 12px 0 0;
+  cursor: pointer;
+}
+.analysis-result details > div {
+  background: #f5faf7;
+  border-radius: 8px;
+  padding: 8px 16px 14px;
+  margin-top: 10px;
+}
+.analysis-result details p {
+  margin-top: 4px;
 }
 @media (max-width: 720px) {
   .customer-brand {
@@ -236,18 +253,8 @@
   .assistant-bubble > img {
     display: none;
   }
-  .progress-steps {
-    grid-template-columns: repeat(3, 1fr);
-    row-gap: 20px;
-  }
   .answer {
     padding: 18px;
-  }
-  .attachment {
-    flex-wrap: wrap;
-  }
-  .attachment button {
-    width: 100%;
   }
 }
 

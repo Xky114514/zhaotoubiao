@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 process.env.BID_DB = ':memory:'
 const online = process.argv.includes('--gateway')
@@ -27,11 +27,7 @@ const report = {
   rounds: task.rounds,
   error: task.error,
   usage: totals(list('call')),
-  issues: p.results.assess?.issues || p.results.review?.issues,
+  issues: p.results.review?.issues,
 }
 console.log(JSON.stringify(report, null, 2))
-if (task.delivery) {
-  const folder = online ? '.local' : 'examples'
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(folder + '/图书馆运维初稿.docx', Buffer.from(get('delivery', task.delivery).body, 'base64'))
-} else process.exitCode = 2
+if (!task.result || !report.result.review.passed) process.exitCode = 2

@@ -1,7 +1,7 @@
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { replayCall } from '../core/agents.js'
 import { access } from './access.js'
-import { newRelease, activate, render, retry, recover } from '../core/bids.js'
+import { newRelease, activate, retry, recover } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
 import { totals, scrub } from '../core/ledger.js'
@@ -9,7 +9,7 @@ import { find, related } from '../core/store.js'
 import { reports } from '../core/eval.js'
 import express from 'express'
 import { fileURLToPath } from 'node:url'
-import { availability, modelDefault, prompts } from '../core/model.js'
+import { availability, modelDefault, prompts, ids } from '../core/model.js'
 import { check, split } from '../core/source.js'
 import {
   project,
@@ -20,7 +20,6 @@ import {
   history,
   run,
   restore,
-  exportDraft,
   trace,
 } from '../core/workflow.js'
 import { datasets, seed, candidate, publish, evaluate } from '../core/eval.js'
@@ -96,19 +95,9 @@ export async function app() {
       records: coverage(p),
       usage: totals(t.calls),
       job: find('bid', id),
-      deliveries: related('delivery', 'project', id).map(({ body, ...d }) => d),
     }
   })
-  api.get('/projects/:id/draft.docx', async (req, res) =>
-    res.attachment('draft.docx').send((await render(req.params.id)).bytes),
-  )
-  api.get('/delivery/:id', (req, res) =>
-    res.attachment('delivery.docx').send(Buffer.from(get('delivery', req.params.id).body, 'base64')),
-  )
-  post('/projects/:id/deliver', (_, { id }) => retry(id, true))
-  api.get('/projects/:id/draft.md', (req, res) =>
-    res.attachment('draft.md').type('text/markdown').send(exportDraft(req.params.id)),
-  )
+  post('/projects/:id/retry', (_, { id }) => retry(id, true))
   post('/projects/:id/run', (body, { id }) => {
     check(
       !['queued', 'running'].includes(find('bid', id)?.status) && project(id).status !== 'running',
@@ -123,9 +112,10 @@ export async function app() {
   read('/projects/:id/candidate', ({ id }) => candidate(id))
   read('/versions', () => history())
   read('/versions/:id', ({ id }) => get('version', id))
-  post('/agents/:stage', ({ input, config, feedback }, { stage }) =>
-    startTask('agent', () => standalone(stage, input, config, feedback)),
-  )
+  post('/agents/:stage', ({ input, config, feedback }, { stage }) => {
+    check(ids.includes(stage), '无效的 Agent')
+    return startTask('agent', () => standalone(stage, input, config, feedback))
+  })
   read('/datasets', datasets)
   read('/datasets/:id', ({ id }) => get('dataset', id))
   post('/datasets', publish)

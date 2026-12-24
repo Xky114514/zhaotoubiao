@@ -1,14 +1,12 @@
-// Import a local regression fixture from the tender and an already generated project.
-// Keep the DOCX comparator outside the application, datastore and prompt pipeline.
 import { view } from '../core/workflow.js'
 import { prepare, evaluate } from '../core/eval.js'
 import { check, split, hash, requiredTitles } from '../core/source.js'
 import { find, put } from '../core/store.js'
 const p = view(process.argv[2])
-check(p.status === 'done' && p.results.assess?.matrix?.length === 21, '需要已复核的学校案例项目')
+check(p.status === 'done' && p.results.outline?.nodes?.length === 21, '需要已复核的学校案例项目')
 const markdown = p.markdown,
   sections = split(markdown)
-const fixtures = await prepare(markdown, { write: p.results.write }, sections)
+const fixtures = await prepare(markdown, p.results, sections)
 const expected = {
   titles: requiredTitles(sections),
   tags: sections.map((s) => s.tag),
@@ -49,7 +47,7 @@ if (!find('dataset', id))
     },
     true,
   )
-for (const stage of ['review', 'assess']) {
+for (const stage of ['review', 'e2e']) {
   const r = await evaluate({ datasets: [id], stage })
   console.log(stage, r.score, r.failures, r.cases[0].error || '')
   check(!r.failures && r.score === 100, '回归样本未通过正常输入或故障注入检查')

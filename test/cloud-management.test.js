@@ -17,7 +17,7 @@ test('云端管理：隔离存储、设置、样本、测评报告与版本发�
   await scoped(docs, async () => {
     await initialize()
     const { release, policy } = await read('settings')
-    await assert.rejects(post('settings', { ...policy, parallel: 0 }))
+    await assert.rejects(post('settings', { ...policy, rounds: -1 }))
     await post('settings', { ...policy, maxCalls: 30 })
     const candidate = await post('releases', { name: '回归测试', configs: release.configs })
     await assert.rejects(post('probe', { provider: 'offline' }), /网关模型/)

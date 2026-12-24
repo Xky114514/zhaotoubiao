@@ -1,7 +1,7 @@
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { customerRequest, customerTenant } from '../core/cloud-customer.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { advanceBid, retry, policy, activeRelease, newRelease, activate, render } from '../core/bids.js'
+import { advanceBid, retry, policy, activeRelease, newRelease, activate } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
 import { scrub } from '../core/ledger.js'
@@ -12,20 +12,11 @@ import { scoped, find, related, put, get, message } from '../core/store.js'
 import { check, split } from '../core/source.js'
 import { prompts, modelDefault, availability } from '../core/model.js'
 import { flush, langfuseStatus } from '../core/langfuse.js'
-import {
-  view,
-  project,
-  projects,
-  createProject,
-  restore,
-  run,
-  standalone,
-  exportDraft,
-} from '../core/workflow.js'
+import { view, project, projects, createProject, restore, run, standalone } from '../core/workflow.js'
 import { seed, reports, datasets, evaluate, candidate, publish } from '../core/eval.js'
 
 const production = process.env.VERCEL_ENV === 'production'
-const key = production ? 'bid-studio/production-v1.json.gz' : 'bid-studio/preview-v1.json.gz'
+const key = production ? 'tender-analysis/production-v1.json.gz' : 'tender-analysis/preview-v1.json.gz'
 function authorize(req, res, resource) {
   const secret = process.env.BID_ADMIN_KEY
   if (!secret) {
@@ -101,10 +92,9 @@ export async function route(method, url, b = {}) {
         if (op === 'trace' && sub === 'summary') return projectTrace(id)
         if (op === 'trace' && sub === 'nodes' && node) return projectTrace(id, node)
         if (op === 'trace' && sub === 'coverage') return coverage(view(id))
-        if (op === 'draft.docx') return (await render(id)).bytes
-        if (op === 'draft.md') return exportDraft(id)
         if (op === 'candidate') return candidate(id)
-        return id ? view(id) : projects()
+        if (!op) return id ? view(id) : projects()
+        break
       case 'versions':
         return get('version', id)
       case 'datasets':
@@ -136,7 +126,7 @@ export async function route(method, url, b = {}) {
         policy: policy(),
       })
     }
-    if (type === 'projects' && op === 'deliver') return advanceBid(retry(id, true, null))
+    if (type === 'projects' && op === 'retry') return advanceBid(retry(id, true, null))
     if (type === 'projects' && ['run', 'restore'].includes(op))
       check(!['queued', 'running'].includes(find('bid', id)?.status), '客户任务正在运行')
     if (type === 'projects' && op === 'restore') return restore(id, b.version)
@@ -204,16 +194,6 @@ export default async function handler(req, res) {
       }
       return value
     })
-    if (Buffer.isBuffer(result)) {
-      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-      res.setHeader('Content-Disposition', 'attachment; filename="draft.docx"')
-      return res.send(result)
-    }
-    if (typeof result === 'string') {
-      res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
-      res.setHeader('Content-Disposition', 'attachment; filename="draft.md"')
-      return res.send(result)
-    }
     return res.json(scrub(result))
   } catch (e) {
     if (e.name === 'BlobPreconditionFailedError')

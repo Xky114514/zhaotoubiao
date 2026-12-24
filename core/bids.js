@@ -1,12 +1,10 @@
 import { z } from 'zod'
 import { atomic, put, get, list, find, message, live } from './store.js'
-import { project, context, view, run, createProject } from './workflow.js'
+import { project, run, createProject } from './workflow.js'
 import { configSchema, modelDefault, availability, ids, configFor, prompts } from './model.js'
 import { hash, uid, check } from './source.js'
-import { assemble, coverage } from './document.js'
 import { within, now, totals, interruptCalls } from './ledger.js'
-import { inputFor } from './agents.js'
-import { taskStatus, progressOf } from './trace.js'
+import { taskStatus } from './trace.js'
 
 const money = z.number().nonnegative()
 const currency = z.enum(['CNY', 'USD'])
@@ -19,7 +17,6 @@ const rate = z.object({
 })
 const limit = (m) => z.number().int().min(0).max(m)
 export const policySchema = z.object({
-  parallel: limit(6).min(1),
   retries: limit(4),
   rounds: limit(4),
   maxCalls: limit(5000),
@@ -31,7 +28,6 @@ export const policySchema = z.object({
 export const policy = () =>
   policySchema.parse(
     find('settings', 'policy') || {
-      parallel: 3,
       retries: 2,
       rounds: 2,
       maxCalls: 200,
@@ -82,13 +78,11 @@ export function activate({ id, report }) {
       test.cases.every(
         (c) =>
           c.traceComplete &&
-          c.metrics['事实风险抽查通过率']?.score === 100 &&
-          c.metrics['文件交付率']?.score === 100 &&
-          !c.results.some((v) =>
-            v.output.issues?.some((i) => i.severity === 'critical' || /未经证实|虚构/.test(i.message)),
-          ),
+          c.metrics['全流程完成率']?.score === 100 &&
+          c.metrics['评审通过率']?.score === 100 &&
+          c.results.at(-1)?.stage === 'review',
       ),
-    '请先通过该候选版本的端到端测评（至少两份样本，无严重问题）',
+    '请先通过该候选版本的端到端测评（至少两份样本，三步完成且目录评审通过）',
   )
   return promote(r.id, report)
 }
@@ -178,36 +172,31 @@ export function status(b) {
     seq: Math.max(...[b.updated, a?.updated, p.updated].filter(Boolean).map(Date.parse)),
   }
   if (b.status === 'done') {
-    const d = get('delivery', b.delivery)
+    // Keep the approved snapshot stable while an operator revises the project.
+    const { analyze, outline, review } = b.result
     return {
       ...summary,
-      status: d.pending.length ? 'pending' : 'done',
-      stage: 'delivery',
-      completed: d.chapters.length,
-      total: d.chapters.length,
-      version: d.version,
-      pending: d.pending,
+      status: 'done',
+      stage: 'review',
+      completed: ids.length,
+      total: ids.length,
+      result: {
+        requirements: get('version', analyze).output.requirements,
+        nodes: get('version', outline).output.nodes,
+        review: get('version', review).output,
+      },
     }
   }
   return {
     ...summary,
     status: b.status,
     stage: p.pending?.stage || Object.keys(p.active).at(-1) || 'queued',
-    completed: p.active.write
-      ? get('version', p.active.write).output.chapters.length
-      : p.pending?.stage === 'write'
-        ? a.progress.length
-        : 0,
-    total: p.active.outline
-      ? get('version', p.active.outline).output.nodes.reduce(
-          (sum, n) => sum + (p.pending?.stage === 'write' && n.units ? n.units.length : 1),
-          0,
-        )
-      : 0,
+    completed: ids.filter((s) => p.active[s]).length,
+    total: ids.length,
     ...(b.status === 'failed'
-      ? { error: '生成中断，请使用原任务重试或联系管理员。' }
+      ? { error: '分析中断，请使用原任务重试或联系管理员。' }
       : b.status === 'blocked'
-        ? { error: '复核发现需要人工确认的问题，已转交内部处理。' }
+        ? { error: '目录评审发现需要人工确认的问题，已转交内部处理。' }
         : {}),
   }
 }
@@ -215,12 +204,7 @@ export function retry(id, internal = false, enqueue = wake) {
   const b = atomic(() => {
     const b = get('bid', id)
     check(project(id).status !== 'running', '项目正在运行')
-    check(
-      !b.delivery ||
-        hash(project(id).active) !== hash(get('delivery', b.delivery).active) ||
-        b.status === 'failed',
-      '该版本已交付，请先修订',
-    )
+    check(b.status !== 'done' || b.result?.review !== project(id).active.review, '当前目录评审结果已同步')
     check(b.status === 'failed' || (internal && ['blocked', 'done'].includes(b.status)), '当前任务不能重试')
     const restart = b.status !== 'failed'
     const next = save(b, {
@@ -235,49 +219,6 @@ export function retry(id, internal = false, enqueue = wake) {
   enqueue?.()
   return b
 }
-export async function render(id) {
-  const p = project(id),
-    ctx = context(p)
-  check(
-    p.status === 'done' && p.active.assess && inputFor('write', ctx).approval.passed,
-    '必须先通过当前版本的评审',
-  )
-  return assemble(p.name, { ...ctx, ...get('version', p.active.assess).output })
-}
-async function deliver(b) {
-  const p = view(b.id)
-  const started = now(),
-    clock = performance.now()
-  const file = await render(p.id)
-  const ms = Math.round(performance.now() - clock)
-  atomic(() => {
-    check(hash(project(p.id).active) === hash(p.active), '组装期间版本变化')
-    const version = (b.version || 0) + 1
-    const d = put(
-      'delivery',
-      {
-        version,
-        project: p.id,
-        run: b.run,
-        started,
-        ms,
-        active: p.active,
-        checksum: file.checksum,
-        pending: file.pending,
-        body: file.bytes.toString('base64'),
-        records: coverage(p),
-        chapters: p.results.write.chapters.map((c) => ({
-          node: c.node,
-          callId: c.callId,
-          digest: hash(c.body),
-        })),
-      },
-      true,
-    )
-    save(b, { status: 'done', finished: now(), delivery: d.id, version, command: null })
-    log(b, '交付初稿', { version, checksum: d.checksum, delivery: d.id })
-  })
-}
 function nextFix(p, b, stage) {
   const out = get('version', p.active[stage]).output
   const issues = out.issues
@@ -285,21 +226,10 @@ function nextFix(p, b, stage) {
   if ((b.rounds[stage] || 0) >= p.policy.rounds || b.seen.includes(sig)) return
   const target = ids.find((s) => issues.some((i) => i.target === s))
   if (!target) return
-  const nodes =
-    target === 'write' && issues.every((i) => i.node)
-      ? [
-          ...new Set([
-            ...issues.map((i) => i.node),
-            ...context(p)
-              .nodes.filter((n) => /汇总|总览/.test(n.title))
-              .map((n) => n.id),
-          ]),
-        ]
-      : undefined
   return {
     seen: [...b.seen, sig],
     rounds: { ...b.rounds, [stage]: (b.rounds[stage] || 0) + 1 },
-    command: { stage: target, nodes, feedback: JSON.stringify(issues).slice(0, 6000) },
+    command: { stage: target, feedback: JSON.stringify(issues).slice(0, 6000) },
   }
 }
 async function processBid(b, slice = false) {
@@ -309,16 +239,15 @@ async function processBid(b, slice = false) {
     { mode: 'production', project: id, run: b.run, policy: p0.policy, started: b.started },
     async () => {
       let p = p0
-      if (p.status === 'done' && b.delivery && hash(p.active) === hash(get('delivery', b.delivery).active))
-        return save(b, { status: 'done', finished: now() })
       for (;;) {
         if ((p.status === 'failed' && p.pending) || p.status === 'checkpoint')
           p = await run(id, { resume: true }, slice)
         else if (b.command || !['blocked', 'done'].includes(p.status))
           p = await run(id, b.command || {}, slice)
         if (p.status === 'checkpoint') return
-        if (p.status === 'done') return deliver(b)
-        const stage = p.active.assess ? 'assess' : 'review'
+        if (p.status === 'done')
+          return save(b, { status: 'done', finished: now(), result: p.active, command: null })
+        const stage = 'review'
         const fix = nextFix(p, b, stage)
         log(b, '评审退回', { stage, version: p.active[stage], repair: fix?.command })
         if (!fix)
@@ -342,7 +271,7 @@ export async function advanceBid(b) {
     await processBid(b, true)
   } catch (e) {
     const latest = get('bid', b.id)
-    log(latest, '生成中断', { error: message(e) })
+    log(latest, '分析中断', { error: message(e) })
     save(latest, { status: 'failed', error: message(e), finished: now() })
   }
   return get('bid', b.id)
@@ -365,7 +294,7 @@ export function wake() {
           await processBid(b)
         } catch (e) {
           const latest = get('bid', b.id)
-          log(latest, '生成中断', { error: message(e) })
+          log(latest, '分析中断', { error: message(e) })
           save(latest, { status: 'failed', error: message(e), finished: now() })
         }
       }
@@ -395,25 +324,19 @@ export function overview(calls = list('call')) {
       ended = ['running', 'queued'].includes(state)
         ? now()
         : [p.updated, b?.updated].filter(Boolean).sort().at(-1)
-    const reviewId = p.active.assess || p.active.review
+    const reviewId = p.active.review
     const issue =
       state === 'blocked' && reviewId ? find('version', reviewId)?.output.issues?.[0]?.message : null
     const running = rows.filter((c) => c.status === 'running' && c.attempt === a?.id)
-    const delivered = b?.delivery && find('delivery', b.delivery)?.active?.assess === p.active.assess
     return {
       id: p.id,
       name: p.name,
       tenant: p.tenant || '内部',
       release: p.release,
       status: state,
-      stage: p.pending?.stage || (delivered ? 'deliver' : Object.keys(p.active).at(-1)),
-      progress: progressOf(
-        p,
-        a,
-        a?.stage === 'write' && p.active.outline ? get('version', p.active.outline).output.nodes : undefined,
-      ),
+      stage: p.pending?.stage || Object.keys(p.active).at(-1),
       current: running
-        .map((c) => c.input?.node?.title || c.label)
+        .map((c) => c.label)
         .join('、')
         .slice(0, 120),
       completed: Object.keys(p.active),
@@ -421,7 +344,6 @@ export function overview(calls = list('call')) {
       created: p.created,
       updated: [b?.updated, p.updated, a?.updated].filter(Boolean).sort().at(-1),
       ms: Date.parse(ended) - Date.parse(started),
-      delivery: b?.version,
       error: ['blocked', 'failed'].includes(state) ? issue || p.error || b?.error : undefined,
       rounds: attempts.filter((x) => x.project === p.id && (x.pending?.feedback || x.prior?.[x.stage]))
         .length,

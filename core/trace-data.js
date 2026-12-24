@@ -15,30 +15,19 @@ const names = {
   sections: '段原文',
   requirements: '项要求',
   nodes: '个目录项',
-  chapters: '章正文',
   issues: '个问题',
-  checks: '项检查',
-  manual: '项人工确认',
   conflicts: '处冲突',
-  pending: '项待补充',
-  paragraphs: '段落',
 }
 export function describe(data) {
   if (data == null) return '未记录'
   if (typeof data === 'string') return data.slice(0, 100)
-  if (data.原文章节 != null) return data.原文章节 + ' 段原文 · ' + data.目录项 + ' 个目录项'
-  if (data.目录核对) return '目录' + data.目录核对 + ' · ' + data.评分子项 + ' 个评分子项'
-  if (Array.isArray(data.评分子项)) return data.评分子项.length + ' 个评分子项 · ' + data.目录项 + ' 个目录项'
-  if (Array.isArray(data.章节)) return data.章节.length + ' 章正文'
   const parts = []
   if (typeof data.passed === 'boolean') parts.push(data.passed ? '审核通过' : '未通过')
-  if (typeof data.body === 'string') parts.push('正文 ' + number(data.body.length) + ' 字符')
   for (const [key, name] of Object.entries(names)) {
     if (Array.isArray(data[key]) && (data[key].length || key === 'issues'))
       parts.push(number(data[key].length) + ' ' + name)
   }
   if (data.feedback) parts.push('修订意见')
-  if (data.previous) parts.push('上一版正文')
   return parts.join(' · ') || Object.keys(data).slice(0, 3).join('、') || '空'
 }
 
@@ -109,24 +98,6 @@ export function buildRuns(t, p) {
         version: e.version,
       })
   }
-  for (const d of t.deliveries) {
-    group(d).rows.push({
-      kind: 'program',
-      id: d.id,
-      stage: 'deliver',
-      label: '生成 Word 初稿',
-      started: d.started || d.updated,
-      ms: d.ms,
-      approx: !d.started,
-      status: 'done',
-      delivery: d.id,
-      input: { 章节: d.chapters, 版本: d.active },
-      inText: d.chapters?.length + ' 章正文',
-      outText: 'Word 初稿 V' + d.version,
-      parsed: { 版本: d.version, 待补充: d.pending, 文件校验值: d.checksum },
-      summary: true,
-    })
-  }
   if (t.job?.run) group(t.job)
   // Manual projects are parsed once on creation, before the first run.
   if (p.parsing && !t.job && runs.size) {
@@ -179,7 +150,7 @@ export function buildRuns(t, p) {
       row.no = i + 1
       row.run ??= run.id === 'legacy' ? undefined : run.id
       row.version ??= run.attempts.find((a) => a.id === row.attempt)?.completed
-      row.title = row.input?.node?.title || row.label
+      row.title = row.label
       row.inText ??= describe(row.input)
       row.outText ??=
         row.error ||

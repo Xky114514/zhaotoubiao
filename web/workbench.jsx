@@ -3,7 +3,6 @@ import {
   Search,
   ListTree,
   BookOpen,
-  Download,
   RefreshCw,
   ChevronDown,
   ChevronRight,
@@ -16,7 +15,6 @@ import {
   SlidersHorizontal,
   ScanText,
   Link2,
-  SquarePen,
 } from 'lucide-react'
 import {
   api,
@@ -65,7 +63,7 @@ export function Create({ meta, create, close, busy }) {
     setError('')
   }
   return (
-    <Modal close={close} title="新建标书项目">
+    <Modal close={close} title="新建招标分析项目">
       <div className="stack">
         <label
           className="drop"
@@ -124,34 +122,30 @@ export function Create({ meta, create, close, busy }) {
   )
 }
 function Correction({ p, request, meta, close, start, busy }) {
-  const { stage, node } = request
+  const { stage } = request
   const [c, set] = useState(config(meta, p.configs?.[stage] || p.config)),
     [feedback, update] = useState(request.feedback || ''),
-    [through, setThrough] = useState('assess')
+    [through, setThrough] = useState('review')
   return (
-    <Modal close={close} title={node ? '局部重写 · ' + node : labels[stage] + ' Agent'}>
+    <Modal close={close} title={labels[stage] + ' Agent'}>
       <div className="stack">
-        <p className="notice">
-          {node
-            ? '仅重写所选章节或评分子项，复用未变更的正文，合并后重新复核。'
-            : '从当前步骤创建新版本，保留此前的业务版本。'}
-        </p>
+        <p className="notice">从当前步骤创建新版本，保留此前的业务版本。</p>
         <label>
           修改意见
           <textarea
             value={feedback}
             rows={4}
             onChange={(e) => update(e.target.value)}
-            placeholder="选填，例如补充冷链异常处置流程"
+            placeholder="选填，例如核对冷链运输的时限要求"
           />
         </label>
         <Provider meta={meta} stage={stage} c={c} change={set} />
         {c.provider === 'offline' && <small>离线模式固定使用示例规则，不会按自然语言修改内容。</small>}
-        {stage !== 'assess' && (
+        {stage !== 'review' && (
           <label>
             运行范围
             <select value={through} onChange={(e) => setThrough(e.target.value)}>
-              <option value="assess">从此步继续至标书评估，遇到评审问题暂停</option>
+              <option value="review">从此步继续至目录评审</option>
               <option value={stage}>仅运行当前 Agent</option>
             </select>
           </label>
@@ -162,7 +156,7 @@ function Correction({ p, request, meta, close, start, busy }) {
             busy={busy}
             click={() => {
               close()
-              start({ stage, config: c, feedback, node, through })
+              start({ stage, config: c, feedback, through })
             }}
           >
             确认运行
@@ -184,7 +178,7 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
     version = p.history.find((v) => v.id === p.active[stage])
   const running = p.status === 'running' || busy,
     step = stages.find((id) => !p.active[id]),
-    issues = p.results.assess?.issues || p.results.review?.issues || []
+    issues = p.results.review?.issues || []
   function goto(id) {
     setQ('')
     setFocus(id)
@@ -195,7 +189,6 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
   }
   const linked = (id) => {
     if (stage === 'outline') return current?.nodes.find((n) => n.id === expanded)?.refs.includes(id)
-    if (stage === 'write') return current?.chapters.find((n) => n.node === expanded)?.refs.includes(id)
     return false
   }
   function choose(s) {
@@ -205,19 +198,9 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
   const matches = p.sections.filter((s) => (s.raw + s.tag + s.id).toLowerCase().includes(q.toLowerCase()))
   useEffect(() => {
     if (p.pending?.stage) setStage(p.pending.stage)
-    else if (p.status === 'blocked' && busy) setStage(p.results.assess ? 'assess' : 'review')
-    else if (p.status === 'done' && busy) setStage('assess')
-  }, [p.pending?.stage])
-  const show =
-    stage === 'outline'
-      ? '标书目录'
-      : stage === 'analyze'
-        ? '招标要求'
-        : stage === 'review'
-          ? '目录评审意见'
-          : stage === 'write'
-            ? '标书正文'
-            : '标书评估报告'
+    else if (['blocked', 'done'].includes(p.status) && busy) setStage('review')
+  }, [p.pending?.stage, p.status, busy])
+  const show = { analyze: '招标要求', outline: '投标目录', review: '目录评审意见' }[stage]
   return (
     <>
       <div className="between wrap project-title">
@@ -239,30 +222,19 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
             版本
           </button>
           {meta?.local && <button onClick={() => navigate('detail')}>执行记录</button>}
-          {meta?.local && p.status === 'done' && (
-            <a className="button" href={'/api/projects/' + p.id + '/draft.docx'} download>
-              <Download />
-              Word
-            </a>
-          )}
-          {p.active.write && (
-            <a className="button" href={'/api/projects/' + p.id + '/draft.md'} download>
-              <Download /> 导出初稿
-            </a>
-          )}
           {running ? (
             <button disabled>
               <Spinner /> {labels[p.pending?.stage] || '正在运行'} {p.progress.length || ''}
             </button>
           ) : p.status === 'blocked' ? (
-            <button className="primary" onClick={() => choose(p.results.assess ? 'assess' : 'review')}>
+            <button className="primary" onClick={() => choose('review')}>
               <AlertCircle />
               查看 {issues.length} 条问题
             </button>
           ) : p.status === 'done' ? (
-            <button className="primary" onClick={() => choose('assess')}>
+            <button className="primary" onClick={() => choose('review')}>
               <CheckCircle2 />
-              查看评估
+              查看评审
             </button>
           ) : (
             <Save click={() => start({ resume: ['failed', 'checkpoint'].includes(p.status) })}>
@@ -392,14 +364,12 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
               {version && (
                 <span className="model">{version.model === 'rules-v1' ? '离线规则' : version.model}</span>
               )}
-              {!running &&
-                (current || stage === step) &&
-                !(stage === 'write' && !p.results.review?.passed) && (
-                  <button className="mini" onClick={() => setRequest({ stage })}>
-                    {current ? <RefreshCw /> : <SlidersHorizontal />}
-                    {current ? '重新运行' : '配置运行'}
-                  </button>
-                )}
+              {!running && (current || stage === step) && (
+                <button className="mini" onClick={() => setRequest({ stage })}>
+                  {current ? <RefreshCw /> : <SlidersHorizontal />}
+                  {current ? '重新运行' : '配置运行'}
+                </button>
+              )}
             </div>
           </div>
           <div className="scroll output">
@@ -498,66 +468,12 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
                 ))}
               </>
             )}
-            {current &&
-              stage === 'write' &&
-              current.chapters.map((c, i) => (
-                <div className="node" key={c.node}>
-                  <div className="between row">
-                    <button
-                      className="nodeName"
-                      onClick={() => setExpanded(expanded === c.node ? '' : c.node)}
-                    >
-                      <span className="number">{String(i + 1).padStart(2, '0')}</span>
-                      <b>{c.title}</b>
-                      <ChevronDown className={expanded === c.node ? 'up' : ''} />
-                    </button>
-                    <button
-                      className="text"
-                      disabled={running}
-                      onClick={() => setRequest({ stage, node: c.node })}
-                    >
-                      <SquarePen />
-                      局部重写
-                    </button>
-                  </div>
-                  {expanded === c.node && (
-                    <div className="body">
-                      <Tags list={c.refs} onSelect={goto} />
-                      {c.units?.map((u) => (
-                        <details key={u.id} className="req">
-                          <summary>
-                            {u.id}　{u.title} · {u.lines.length} 处依据
-                          </summary>
-                          <button
-                            className="mini"
-                            disabled={running}
-                            onClick={() => setRequest({ stage, node: u.id })}
-                          >
-                            <SquarePen />
-                            只重写此项
-                          </button>
-                          <p className="mono">{u.callId}</p>
-                          {p.results.analyze.index.rows
-                            .filter((a) => u.lines.includes(a.line))
-                            .map((a) => (
-                              <button key={a.line} className="mapitem" onClick={() => goto(a.source)}>
-                                {a.role} · 第 {a.line} 行　{a.text.slice(0, 100)}
-                              </button>
-                            ))}
-                        </details>
-                      ))}
-                      <p className="raw">{c.body}</p>
-                    </div>
-                  )}
-                </div>
-              ))}
-            {current && ['review', 'assess'].includes(stage) && (
+            {current && stage === 'review' && (
               <>
                 <div className={current.passed ? 'notice' : 'warning'}>
                   {current.passed
                     ? '已通过本次检查'
                     : '发现 ' + current.issues.length + ' 条需修正的问题，等待人工触发。'}
-                  {current.pending?.length > 0 && ' 另有 ' + current.pending.length + ' 章含待补充项。'}
                 </div>
                 {current.issues.map((item, i) => (
                   <div className="req" key={i}>
@@ -573,7 +489,6 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
                         onClick={() =>
                           setRequest({
                             stage: item.target,
-                            node: (item.target === 'write' && item.node) || undefined,
                             feedback: item.message + '\n' + item.suggestion,
                           })
                         }
@@ -585,32 +500,6 @@ export function Bench({ navigate, p, meta, start, busy, openVersion }) {
                     <blockquote>{item.suggestion}</blockquote>
                   </div>
                 ))}
-                {current.manual?.length > 0 && (
-                  <>
-                    <h4>待人工补充</h4>
-                    {current.manual.map((i, j) => (
-                      <p className="notice" key={j}>
-                        {i.node} · {i.message}
-                        <br />
-                        {i.suggestion}
-                      </p>
-                    ))}
-                  </>
-                )}
-                {current.checks?.length > 0 && (
-                  <>
-                    <h4>评分与合规检查</h4>
-                    {current.checks.map((c, i) => (
-                      <div className="req" key={i}>
-                        <div className="flex">
-                          <b>{c.criterion}</b>
-                          <Tags list={[c.source]} onSelect={goto} />
-                        </div>
-                        <p>{c.finding}</p>
-                      </div>
-                    ))}
-                  </>
-                )}
               </>
             )}
           </div>

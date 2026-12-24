@@ -27,11 +27,8 @@ function Settings({ s, save, meta }) {
       <div className="columns">
         <section className="card padded stack">
           <h3>{meta.hosted ? '云端新项目限制' : '客户任务限制'}</h3>
-          {meta.hosted && (
-            <small>云端分段执行，每次处理一个章节。并发和自动修正轮数仅适用于客户任务队列。</small>
-          )}
+          {meta.hosted && <small>云端分段执行。自动修正轮数仅适用于客户任务队列。</small>}
           {Object.entries({
-            parallel: '并发章节',
             rounds: '每次评审最多修正轮数',
             retries: '网关重试次数',
             minutes: '最长运行时间（分钟）',
@@ -184,7 +181,7 @@ function Releases({ s, reports, save, meta, act, navigate }) {
             disabled={!name.trim()}
             onClick={() => save('releases', { name, configs: cfg }, '候选已保存，请前往测评中心验证')}
           >
-            保存五个 Agent 的候选配置
+            保存三个 Agent 的候选配置
           </button>
         </section>
         <section className="card padded stack">
@@ -270,9 +267,9 @@ function Datasets({ ds, p, act, save }) {
         <section className="card padded stack">
           <h3>从项目创建</h3>
           <p>{p.name}</p>
-          <small>请在工作台选择已完成目录评审和写作的项目。原文和输入快照会随样本保存。</small>
+          <small>请在工作台选择已通过目录评审的项目。原文和输入快照会随样本保存。</small>
           <button
-            disabled={!p.active.write}
+            disabled={!p.results.review?.passed}
             onClick={() =>
               act(async () => {
                 const c = await api('projects/' + p.id + '/candidate')

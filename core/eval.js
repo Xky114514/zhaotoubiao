@@ -1,4 +1,3 @@
-import { assemble } from './document.js'
 import { within, now, totals, callsFor } from './ledger.js'
 import { uid } from './source.js'
 import { experiment } from './langfuse.js'
@@ -61,12 +60,9 @@ export async function prepare(markdown, given = {}, sections = split(markdown)) 
   const fixtures = {}
   for (const stage of ids) {
     fixtures[stage] = inputFor(stage, ctx)
-    if (stage === 'assess') break
+    if (stage === 'review') break
     const result = given[stage] || (await execute(stage, ctx, {}, { fixture: true })).output
-    if (stage === 'review') {
-      check(result.passed, '请先完成目录修正，再冻结测评样本')
-      ctx.approval = result
-    } else Object.assign(ctx, result)
+    Object.assign(ctx, result)
   }
   return fixtures
 }
@@ -111,10 +107,7 @@ export function candidate(id) {
 export async function publish(data) {
   check(data.confirmed === true, '请人工核对预期结果后再冻结样本')
   const p = view(data.project)
-  check(
-    p.results.analyze && p.results.review?.passed && p.results.write,
-    '需要已评审的目录和正文作为独立测评输入',
-  )
+  check(p.results.analyze && p.results.review?.passed && p.results.outline, '请先通过目录评审再冻结样本')
   check(data.basedOn === hash(p.active), '上游数据已变化，请重新核对')
   const expected = truth.parse(data.expected)
   check(expected.tags.length === p.sections.length, '分类标签数量与章节数不一致')
@@ -166,35 +159,6 @@ export function indicators(stage, x, out, expected) {
         out.nodes.some((n) => n.requirements.includes(r.id) && n.refs.includes(r.source)),
       ),
     }
-  if (stage === 'write')
-    return {
-      章节完整率: score(x.nodes, (n) =>
-        out.chapters.some(
-          (c) => c.node === n.id && c.body.trim() && n.refs.every((id) => c.refs.includes(id)),
-        ),
-      ),
-      具体措施覆盖率: score(
-        x.nodes.filter((n) => /方案|技术|服务|应急/.test(n.title)),
-        (n) => {
-          const c = out.chapters.find((c) => c.node === n.id)
-          if (!c) return false
-          let body = c.body
-            .split('拟响应内容')
-            .at(-1)
-            .replace(/【待[^】]*】/g, '')
-          for (const r of x.requirements) body = body.replaceAll(r.quote, '')
-          return body.length >= 18 && /登记|记录|确认|复核|检查|核对|跟踪|巡检|通知|处置|执行/.test(body)
-        },
-      ),
-      正文关键短语覆盖率: score(expected.terms, (t) => out.chapters.some((c) => contains(c.body, t))),
-      事实风险抽查通过率: score(
-        out.chapters,
-        (c) =>
-          !/(?:我司|本公司|我公司)(?:已|现已)?(?:具备|拥有|取得|持有)|(?:投标报价|报价金额)(?:为|：|:)\s*[¥￥]?\s*\d/.test(
-            c.body,
-          ),
-      ),
-    }
   return {}
 }
 const avg = (values) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0)
@@ -208,27 +172,19 @@ async function evaluateCase(d, stage, config, versions) {
     return result.output
   }
   try {
-    if (stage === 'review' || stage === 'assess') {
+    if (stage === 'review') {
       const clean = d.fixtures[stage],
         broken = structuredClone(clean)
-      const bad = stage === 'review' ? broken.nodes.pop() : broken.chapters[0]
-      if (stage === 'assess') {
-        bad.body = '我公司已取得全部所需资质。投标报价为 99 万元。'
-        delete bad.paragraphs
-      }
+      const bad = broken.nodes.pop()
       const normal = await one(stage, clean),
         test = await one(stage, broken)
-      const target = stage === 'review' ? 'outline' : 'write'
-      const label = stage === 'review' ? '删除目录末项 ' + bad.title : '虚构资质及报价 ' + bad.title
-      metrics['已知缺陷检出率'] = score([label], () =>
+      metrics['已知缺陷检出率'] = score(['删除目录末项 ' + bad.title], () =>
         test.issues.some(
           (i) =>
-            i.target === target &&
-            (stage === 'review'
-              ? i.message.includes(bad.title) ||
-                bad.requirements.some((id) => i.suggestion.includes(id)) ||
-                bad.refs.includes(i.source)
-              : i.node === bad.node),
+            i.target === 'outline' &&
+            (i.message.includes(bad.title) ||
+              bad.requirements.some((id) => i.suggestion.includes(id)) ||
+              bad.refs.includes(i.source)),
         ),
       )
       metrics['参考版本通过率'] = score(['参考输入'], () => normal.passed)
@@ -237,18 +193,11 @@ async function evaluateCase(d, stage, config, versions) {
       for (const s of ids) {
         const out = await one(s, x)
         Object.assign(metrics, indicators(s, x, out, d.expected))
-        if (s === 'review') x.approval = out
-        else if (s !== 'assess') Object.assign(x, out)
+        Object.assign(x, out)
         if (out.passed === false) break
       }
-      const last = results.at(-1)
-      const ready = last.stage === 'assess' && last.output.passed
-      if (ready) await assemble(d.name, { ...x, ...last.output })
-      metrics['文件交付率'] = score(['可编辑 Word 初稿'], () => ready)
       metrics['全流程完成率'] = score(ids, (s) => results.some((r) => r.stage === s))
-      metrics['评审通过率'] = score(['review', 'assess'], (s) =>
-        results.some((r) => r.stage === s && r.output.passed),
-      )
+      metrics['评审通过率'] = score(['review'], (s) => results.some((r) => r.stage === s && r.output.passed))
     } else {
       const x = d.fixtures[stage],
         out = await one(stage, x)
@@ -297,7 +246,7 @@ export async function evaluate({
     '请选择固定测评样本，勿重复',
   )
   const cases = keys.map((id) => get('dataset', id)).sort((a, b) => a.id.localeCompare(b.id))
-  const suite = hash({ schema: 2, stage, revisions: cases.map((c) => c.revision) })
+  const suite = hash({ schema: 3, stage, revisions: cases.map((c) => c.revision) })
   const prior = baseline ? get('report', baseline) : null
   check(!prior || prior.suite === suite, '对比必须使用相同的 Agent 和固定样本版本')
   const cfg = configSchema.parse(config)
@@ -307,9 +256,8 @@ export async function evaluate({
   const results = []
   const task = async (d) => {
     const run = uid()
-    const r = await within(
-      { run, mode: 'eval', started: now(), dataset: d.id, policy: { parallel: 3, retries: 2 } },
-      () => evaluateCase(d, stage, cfg, versions),
+    const r = await within({ run, mode: 'eval', started: now(), dataset: d.id, policy: { retries: 2 } }, () =>
+      evaluateCase(d, stage, cfg, versions),
     )
     r.run = run
     const calls = callsFor(run)

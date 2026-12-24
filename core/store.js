@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { check, uid } from './source.js'
 
-const path = process.env.BID_DB || fileURLToPath(new URL('../.local/studio.sqlite', import.meta.url))
+const path = process.env.BID_DB || fileURLToPath(new URL('../.local/tender-analysis.sqlite', import.meta.url))
 let db
 if (!process.env.VERCEL) {
   const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite')
@@ -29,10 +29,9 @@ migrate()
 // Keep large payloads in SQLite while polling. Only a requested detail row
 // needs the original request, prompt or model response.
 const traceColumns = {
-  delivery: "json_remove(data,'$.body','$.records')",
   version: "json_remove(data,'$.input','$.config','$.calls')",
   attempt: "json_remove(data,'$.cache','$.pending.config')",
-  call: "json_remove(data,'$.rawResponse','$.request','$.system','$.template','$.prompt','$.input.sections','$.input.chapters','$.input.requirements','$.input.previous','$.input.related')",
+  call: "json_remove(data,'$.rawResponse','$.request','$.system','$.template','$.prompt','$.input.sections','$.input.requirements')",
 }
 export function related(kind, key, id, { compact = false, detail = null } = {}) {
   check(['project', 'run'].includes(key), '无效的关联字段')

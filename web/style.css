@@ -798,12 +798,6 @@ i {
   border-top: 1px solid var(--line);
   padding: 11px 21px;
 }
-.body {
-  padding: 0 16px 18px;
-}
-.body p {
-  margin-top: 12px;
-}
 .req {
   border-bottom: 1px solid var(--line);
   padding: 16px 1px;

@@ -590,7 +590,6 @@
   background: #eaf1ff;
 }
 .tr-glyph.tr-kind-input,
-.tr-glyph.tr-kind-delivery,
 .tr-glyph.tr-kind-task,
 .tr-glyph.tr-kind-retrieval {
   color: #147961;
@@ -602,7 +601,6 @@
   color: #b36c1b;
   background: #fff3dc;
 }
-.tr-glyph.tr-kind-chapter,
 .tr-glyph.tr-kind-parallel {
   background: #e9f6fa;
   color: #1f788f;

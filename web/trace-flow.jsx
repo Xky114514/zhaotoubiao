@@ -48,7 +48,7 @@ export function arrange(flat) {
       edge(parse?.id || 'task', n.id, 'owns')
       continue
     }
-    if (n.kind === 'agent' || n.kind === 'delivery') {
+    if (n.kind === 'agent') {
       const from = deps.filter((k) => ['agent', 'decision'].includes(visible.get(k).kind)).at(-1)
       if (from) edge(exits.get(from) || from, n.id, visible.get(from).kind === 'decision' ? 'repair' : 'uses')
       else edge(n.parentId, n.id, 'owns')

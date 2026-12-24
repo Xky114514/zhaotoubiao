@@ -1,26 +1,13 @@
 import React, { useEffect, useState } from 'react'
-import {
-  FileSearch,
-  Network,
-  ListChecks,
-  PenLine,
-  ClipboardCheck,
-  X,
-  LoaderCircle,
-  Play,
-  Copy,
-  Check,
-} from 'lucide-react'
-export const stages = ['analyze', 'outline', 'review', 'write', 'assess']
+import { FileSearch, Network, ListChecks, X, LoaderCircle, Play, Copy, Check } from 'lucide-react'
+export const stages = ['analyze', 'outline', 'review']
 export const labels = {
   analyze: '招标分析',
   outline: '目录生成',
   review: '目录评审',
-  write: '正文生成',
-  assess: '标书评估',
   e2e: '端到端测评',
 }
-export const icons = [FileSearch, Network, ListChecks, PenLine, ClipboardCheck]
+export const icons = [FileSearch, Network, ListChecks]
 export const stateNames = {
   queued: '排队中',
   checkpoint: '断点已保存',

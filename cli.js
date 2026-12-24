@@ -1,28 +1,17 @@
-import { render } from './core/bids.js'
 import { flush } from './core/langfuse.js'
 import { parseArgs } from 'node:util'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { split, check } from './core/source.js'
 import { ids } from './core/model.js'
 import { get, message } from './core/store.js'
-import {
-  createProject,
-  projects,
-  view,
-  run,
-  standalone,
-  exportDraft,
-  history,
-  restore,
-  trace,
-} from './core/workflow.js'
+import { createProject, projects, view, run, standalone, history, restore, trace } from './core/workflow.js'
 import { seed, datasets, publish, candidate, evaluate, reports } from './core/eval.js'
 const help = [
   '标研工坊 · node cli.js <command> [参数]',
   'split file.md | create file.md [--name 项目名称] | list | show <项目ID>',
-  'run <项目ID> [--stage analyze] [--through assess] [--node N1] [--feedback 说明]',
+  'run <项目ID> [--stage analyze] [--through review] [--feedback 说明]',
   'resume <项目ID> | history [项目ID] | version <版本ID> | restore <项目ID> <版本ID>',
-  'trace <项目ID> | export <项目ID> --out draft.md 或 draft.docx',
+  'trace <项目ID>',
   'agent <Agent> (--input input.json | --version 版本ID | --sample demo-campus)',
   'datasets | dataset <样本ID> | candidate <项目ID> --out reference.json | publish reference.json --confirm',
   'eval <Agent|e2e> [--datasets demo-campus,demo-maintenance] [--baseline 报告ID] [--fail-on-regression]',
@@ -39,7 +28,7 @@ async function main() {
     allowPositionals: true,
     options: {
       ...Object.fromEntries(
-        'name provider model prompt out stage through node feedback input version datasets baseline sample'
+        'name provider model prompt out stage through feedback input version datasets baseline sample'
           .split(' ')
           .map((k) => [k, { type: 'string' }]),
       ),
@@ -67,7 +56,6 @@ async function main() {
         return run(arg, {
           stage: o.stage,
           through: o.through,
-          node: o.node,
           feedback: o.feedback,
           resume: cmd === 'resume',
           config,
@@ -80,9 +68,6 @@ async function main() {
         return restore(arg, extra)
       case 'trace':
         return trace(arg)
-      case 'export':
-        if (o.out?.toLowerCase().endsWith('.docx')) return (await render(arg)).bytes
-        return exportDraft(arg)
       case 'agent': {
         await seed()
         const v = o.version && get('version', o.version)
@@ -137,7 +122,6 @@ async function main() {
     }
   }
   const data = await action()
-  if (Buffer.isBuffer(data)) return writeFileSync(o.out, data)
   const content = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
   if (o.out) writeFileSync(o.out, content + '\n', 'utf8')
   else console.log(content)

@@ -7,7 +7,6 @@ import {
   Search,
   RefreshCw,
   ArrowLeft,
-  Download,
   AlertTriangle,
   CircleDot,
   ExternalLink,
@@ -105,7 +104,7 @@ function Overview({ data, go, query, setQuery, reload }) {
       <div className="between wrap">
         <div>
           <h1>任务中心</h1>
-          <p className="muted">查看当前进度，点击任务追踪从文件解析到交付的完整链路。</p>
+          <p className="muted">查看当前进度，点击任务追踪从文件解析到目录评审的完整链路。</p>
         </div>
         <div className="flex">
           <button onClick={reload}>
@@ -177,7 +176,7 @@ function Overview({ data, go, query, setQuery, reload }) {
               <tbody>
                 {Object.entries(data.usage).map(([k, u], i) => (
                   <tr key={k}>
-                    <td>{['客户生成', '工作台', '独立调试', '测评'][i]}</td>
+                    <td>{['客户分析', '工作台', '独立调试', '测评'][i]}</td>
                     <td>{u.count}</td>
                     <td>{num(u.tokens)}</td>
                     <td>{money(u)}</td>
@@ -249,19 +248,15 @@ function Overview({ data, go, query, setQuery, reload }) {
                     </button>
                     <small>
                       {short(x.id)}　{x.tenant.slice(0, 12)}
-                      {x.delivery ? '　V' + x.delivery : ''}
                     </small>
                   </td>
                   <td className="list-progress">
-                    <b>
-                      {x.stage === 'deliver' ? '文件交付' : labels[x.stage] || '文件解析'}{' '}
-                      {x.progress && x.progress.done + '/' + x.progress.total}
-                    </b>
+                    <b>{labels[x.stage] || '文件解析'} </b>
                     <div>
-                      {['parse', ...stages, ...(x.production ? ['deliver'] : [])].map((k) => (
+                      {['parse', ...stages].map((k) => (
                         <span
                           key={k}
-                          title={labels[k] || (k === 'parse' ? '文件解析' : '文件交付')}
+                          title={labels[k] || '文件解析'}
                           className={
                             x.stage === k ? x.status : k === 'parse' || x.completed?.includes(k) ? 'done' : ''
                           }
@@ -315,7 +310,8 @@ function Detail({ meta, data: t, p, go, navigate, openVersion, busy, act, reload
       active = false
     }
   }, [tab, p.id, t.updated])
-  const review = p.results.assess || p.results.review
+  const review = p.results.review
+  const outlineStep = t.pipeline.find((step) => step.stage === 'outline')
   const sources = p.sections.filter((s) => !source || source === s.id)
   const select = (id) => {
     set({ id })
@@ -351,30 +347,24 @@ function Detail({ meta, data: t, p, go, navigate, openVersion, busy, act, reload
             <RefreshCw />
             刷新
           </button>
-          <button onClick={() => navigate('work')}>生成工作台</button>
+          <button onClick={() => navigate('work')}>分析工作台</button>
           {meta.role === 'admin' &&
             job &&
             !['running', 'queued'].includes(t.status) &&
-            (job.status !== 'done' || !job.currentDelivery) && (
+            (job.status !== 'done' || !job.currentResult) && (
               <button
                 disabled={busy}
                 onClick={() =>
                   act(async () => {
-                    await api('projects/' + p.id + '/deliver', {})
+                    await api('projects/' + p.id + '/retry', {})
                     await refresh(p.id)
                     reload()
                   })
                 }
               >
-                {job.status === 'failed' ? '恢复任务' : p.status === 'done' ? '交付新版本' : '自动修正'}
+                {job.status === 'failed' ? '恢复任务' : p.status === 'done' ? '同步评审结果' : '自动修正'}
               </button>
             )}
-          {meta.role === 'admin' && p.status === 'done' && (
-            <a className="button" href={'/api/projects/' + p.id + '/draft.docx'} download>
-              <Download />
-              Word 初稿
-            </a>
-          )}
         </div>
       </div>
 
@@ -427,24 +417,17 @@ function Detail({ meta, data: t, p, go, navigate, openVersion, busy, act, reload
                       </b>
                       {p.results.outline?.nodes
                         .filter((n) => n.requirements.includes(r.id))
-                        .map((n) => {
-                          const ch = p.results.write?.chapters.find((c) => c.node === n.id)
-                          return (
-                            <details key={n.id}>
-                              <summary>
-                                {n.id} {n.title}
-                              </summary>
-                              {ch?.paragraphs
-                                ?.filter((v) => !v.requirements.length || v.requirements.includes(r.id))
-                                .map((v) => (
-                                  <p key={v.id}>
-                                    {v.id}　{v.text} <small>{v.link}</small>
-                                  </p>
-                                )) || ch?.body}
-                              {ch?.callId && <button onClick={() => select(ch.callId)}>定位生成调用</button>}
-                            </details>
-                          )
-                        })}
+                        .map((n) => (
+                          <details key={n.id}>
+                            <summary>
+                              {n.id} {n.title}
+                            </summary>
+                            <p>原文依据　{r.quote}</p>
+                            {outlineStep?.id && (
+                              <button onClick={() => select(outlineStep.id)}>查看目录生成记录</button>
+                            )}
+                          </details>
+                        ))}
                       {!p.results.outline?.nodes.some((n) => n.requirements.includes(r.id)) && (
                         <p className="amber">尚未关联目录</p>
                       )}
@@ -469,8 +452,7 @@ function Detail({ meta, data: t, p, go, navigate, openVersion, busy, act, reload
               <button onClick={() => openVersion(v.id)}>对比与调试</button>
             </div>
           ))}
-          <Json title="修订及交付事件" value={t.events} />
-          <Json title="交付版本清单" value={t.deliveries} />
+          <Json title="修订记录" value={t.events} />
         </section>
       )}
     </>
@@ -492,11 +474,7 @@ export function Studio(props) {
       if (page === 'tasks' && !props.meta.traceSummary) {
         for (const x of row.rows) {
           x.completed ??= stages.slice(0, Math.max(0, stages.indexOf(x.stage)))
-          if (x.delivery && x.status === 'done') {
-            x.completed = stages
-            x.production = true
-            x.stage = 'deliver'
-          }
+          if (x.status === 'done') x.completed = stages
         }
       }
       if (!alive.current) return

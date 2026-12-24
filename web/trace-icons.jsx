@@ -1,12 +1,10 @@
 import React from 'react'
 import {
   FileInput,
-  FileCheck2,
   Bot,
   Network,
   Database,
   Wrench,
-  FilePenLine,
   Cpu,
   Workflow,
   Split,
@@ -36,12 +34,10 @@ const symbols = {
   model: Cpu,
   mcp: Wrench,
   retrieval: Database,
-  chapter: FilePenLine,
   human: UserRound,
   parallel: GitFork,
   revision: History,
   decision: Split,
-  delivery: FileCheck2,
 }
 export function Glyph({ kind, size = 15 }) {
   const Icon = symbols[kind] || HelpCircle

@@ -4,8 +4,6 @@ const stageNames = {
   analyze: '招标分析',
   outline: '目录生成',
   review: '目录评审',
-  write: '正文生成',
-  assess: '标书评估',
 }
 const segment = (s) => String(s ?? '').slice(0, 160)
 const stamp = (x) => Date.parse(x.started || x.updated)
@@ -15,43 +13,22 @@ const duration = (start, end) =>
   Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : undefined
 
 export function taskStatus(p, job) {
-  // A manual revision can be in progress after the most recent delivery.
   if (job && ['queued', 'running'].includes(job.status)) return job.status
   return !job || p.updated > job.updated ? p.status : job.status
 }
 
-export function progressOf(p, a, outline) {
-  if (!a || a.stage !== 'write') return
-  const units = outline?.flatMap((n) => n.units || []) || []
-  const total = units.length || outline?.length
-  if (!total) return
-  const completed = new Set(a.progress)
-  for (const s of Object.values(a.spans || {})) if (s.reuse && s.status === 'done') completed.add(s.label)
-  return { total, done: Math.min(total, completed.size), unit: units.length ? '子项' : '章' }
-}
-
 // The same project-scoped projection serves navigation and detail. The allowlist
 // in add() keeps model requests, prompts and document bodies off the poll path.
-export function composeTrace(
-  { p, job, attempts, calls, events, deliveries, versions, ids, readCall },
-  target,
-) {
+export function composeTrace({ p, job, attempts, calls, events, versions, ids }, target) {
   const id = p.id
   const owner = (v) => versions.get(v)?.attempt
   const byVersion = (vs) => unique(Object.values(vs || {}).map(owner))
-  const runs = buildRuns({ attempts, calls, events, deliveries, job }, p)
+  const runs = buildRuns({ attempts, calls, events, job }, p)
   const nodes = []
   const index = new Map()
   const status = taskStatus(p, job)
   const latest = runs[0]?.id
   const active = attempts.find((a) => a.id === p.attempt)
-  const progress = progressOf(p, active, versions.get(p.active.outline)?.output?.nodes)
-  const lastDelivery = deliveries.at(-1)
-  const currentDelivery = !!(
-    lastDelivery &&
-    p.active.assess &&
-    lastDelivery.active?.assess === p.active.assess
-  )
   const source = 'source-' + id
   let payload
   function add(node, data) {
@@ -62,7 +39,7 @@ export function composeTrace(
     index.set(node.id, node)
     if (node.id === target) payload = data || {}
   }
-  const review = versions.get(p.active.assess || p.active.review)?.output
+  const review = versions.get(p.active.review)?.output
   const problem =
     status === 'failed'
       ? p.error || job?.error
@@ -72,11 +49,7 @@ export function composeTrace(
   const live = ['running', 'queued'].includes(status)
   const first = Math.min(...runs.map((r) => r.start), stamp(p.parsing || { started: p.created }))
   const last = Math.max(...runs.map((r) => r.end), Date.parse(p.updated))
-  const result = currentDelivery
-    ? '已交付 Word 初稿 V' + lastDelivery.version
-    : status === 'done'
-      ? '全文评估通过'
-      : undefined
+  const result = status === 'done' ? '目录评审通过' : undefined
   add(
     {
       id: 'task',
@@ -87,11 +60,8 @@ export function composeTrace(
       ms: live ? undefined : duration(first, last),
       error: problem,
       result,
-      progress,
-      links: [...byVersion(p.active), currentDelivery && lastDelivery.id],
-      delivery: currentDelivery ? lastDelivery.id : undefined,
-      pending: currentDelivery ? lastDelivery.pending?.length : review?.pending?.length,
-      chapters: versions.get(p.active.write)?.output?.chapters?.length,
+      links: byVersion(p.active),
+      outlineCount: versions.get(p.active.outline)?.output?.nodes?.length,
       requirements: versions.get(p.active.analyze)?.output?.requirements?.length,
       revisions: events.filter((e) => e.type === '评审退回' && e.repair).length,
       manualChanges: attempts.filter(
@@ -103,7 +73,6 @@ export function composeTrace(
       parsed: {
         当前版本: p.active,
         评审结果: review,
-        交付版本: currentDelivery ? lastDelivery.version : undefined,
       },
     },
   )
@@ -149,7 +118,7 @@ export function composeTrace(
         : lastVersion?.output?.passed === false
           ? 'blocked'
           : tail?.completed
-            ? tail.stage === 'assess'
+            ? tail.stage === 'review'
               ? 'done'
               : 'paused'
             : tail?.errors?.length
@@ -229,7 +198,6 @@ export function composeTrace(
           ),
           error: err || undefined,
           result: v ? describe(v.output) : focus ? p.error : undefined,
-          progress: focus ? progress : undefined,
           links: linked,
           previous: previous?.attempt,
           revised: !!repair || !!a.pending?.feedback || !!a.prior?.[a.stage],
@@ -240,24 +208,12 @@ export function composeTrace(
           parsed: v?.output,
           feedback: a.pending?.feedback,
           previous: previous?.id,
-          targets: a.pending?.nodes || a.pending?.node,
           config: v?.config || a.pending?.config,
         },
       )
       for (const span of spans) {
-        const { kind, title, status: raw, started, ms, label, chapter, error, reuse, sourceCall, size } = span
+        const { kind, title, status: raw, started, ms, label, error, reuse, sourceCall, size } = span
         const st = raw === 'running' && state !== 'running' ? 'unknown' : raw
-        const chapterOut =
-          target === span.id && kind === 'chapter'
-            ? v?.output?.chapters
-                ?.flatMap((c) => [c, ...(c.units || [])])
-                .find((c) => (c.node || c.id) === label)
-            : undefined
-        const callId =
-          target === span.id && kind === 'chapter'
-            ? calls.findLast((c) => c.parentId === span.id || c.id === sourceCall)?.id
-            : undefined
-        const call = callId && readCall(callId)
         const members =
           target === span.id && kind === 'parallel' ? spans.filter((x) => x.parentId === span.id) : undefined
         add(
@@ -269,7 +225,6 @@ export function composeTrace(
             kind,
             title: segment(title),
             label,
-            chapter,
             started,
             ms,
             status: st,
@@ -281,12 +236,8 @@ export function composeTrace(
             version: a.completed,
           },
           {
-            input: span.input ?? call?.input ?? members?.map((s) => s.title),
-            parsed:
-              span.output ??
-              chapterOut ??
-              call?.parsed ??
-              members?.map((s) => ({ title: s.title, status: s.status })),
+            input: span.input ?? members?.map((s) => s.title),
+            parsed: span.output ?? members?.map((s) => ({ title: s.title, status: s.status })),
             attributes: span.attributes,
             error,
           },
@@ -295,19 +246,10 @@ export function composeTrace(
     }
     const retries = new Map()
     for (const c of r.rows) {
-      if (c.stage === 'parse' || c.stage === 'deliver' || c.id === c.attempt) continue
+      if (c.stage === 'parse' || c.id === c.attempt) continue
       const parentId = c.parentId || c.attempt || root
-      const parent = index.get(parentId)
       const correction = c.label === '评审退回' && !c.call
       const reviewVersion = correction && versions.get(c.version)
-      const repairTitles =
-        correction &&
-        c.parsed?.nodes?.map((key) => {
-          const chapter = versions
-            .get(reviewVersion?.parents?.write)
-            ?.output?.chapters?.find((x) => x.node === key)
-          return chapter?.title || key
-        })
       const earlier = c.invocation && retries.get(c.invocation)
       if (earlier && c.status === 'done') for (const n of earlier) n.resolvedBy = c.id
       const node = {
@@ -320,11 +262,7 @@ export function composeTrace(
           ? '评审退回'
           : c.retry
             ? '重试 ' + c.retry + ' · ' + segment(c.title)
-            : parent?.kind === 'chapter'
-              ? c.kind === 'model'
-                ? '模型调用'
-                : '本地规则'
-              : segment(c.title),
+            : segment(c.title),
         status: c.status,
         started: c.started,
         ms: c.ms,
@@ -339,11 +277,7 @@ export function composeTrace(
         ...(correction
           ? {
               reason: segment(reviewVersion?.output?.issues?.[0]?.message),
-              action: c.parsed?.stage
-                ? '退回' +
-                  stageNames[c.parsed.stage] +
-                  (repairTitles?.length ? ' · ' + repairTitles.slice(0, 3).join('、') : '')
-                : '停止自动修订',
+              action: c.parsed?.stage ? '退回' + stageNames[c.parsed.stage] : '停止自动修订',
             }
           : {}),
         links: correction ? [owner(c.version)] : earlier?.map((n) => n.id),
@@ -359,40 +293,10 @@ export function composeTrace(
         correction ? { ...c, input: { ...c.input, issues: versions.get(c.version)?.output?.issues } } : c,
       )
     }
-    for (const d of deliveries.filter((d) => runKey(d.run) === root)) {
-      add(
-        {
-          id: d.id,
-          run: r.id,
-          parentId: root,
-          kind: 'delivery',
-          stage: 'deliver',
-          title: 'Word 初稿 V' + d.version,
-          delivery: d.id,
-          started: d.started || d.updated,
-          ms: d.ms,
-          status: 'done',
-          approx: !d.started,
-          links: [
-            ...byVersion(d.active),
-            ...(d.chapters || []).map((c) => c.callId),
-            ...(versions.get(d.active?.write)?.output?.chapters || []).flatMap((c) =>
-              (c.units || []).map((u) => u.callId),
-            ),
-          ],
-          result: d.chapters?.length + ' 章 · ' + (d.pending?.length ?? 0) + ' 项待补充',
-          pending: d.pending?.length,
-        },
-        {
-          input: { 章节: d.chapters, 版本: d.active },
-          parsed: { 交付版本: d.version, 待补充: d.pending, 文件校验值: d.checksum },
-        },
-      )
-    }
   }
   for (const e of events) {
-    if (['受理文件', '评审退回', '交付初稿'].includes(e.type)) continue
-    const failed = e.type === '生成中断'
+    if (['受理文件', '评审退回'].includes(e.type)) continue
+    const failed = e.type === '分析中断'
     add(
       {
         id: e.id,
@@ -437,15 +341,13 @@ export function composeTrace(
     if (!index.has(target)) throw Object.assign(Error('当前项目中没有该记录'), { status: 404 })
     return payload
   }
-  const pipeline = ['parse', ...ids, ...(job ? ['deliver'] : [])].map((stage) => {
+  const pipeline = ['parse', ...ids].map((stage) => {
     const actual =
       stage === 'parse'
         ? index.get(parse)
-        : stage === 'deliver'
-          ? currentDelivery && index.get(lastDelivery.id)
-          : active?.stage === stage
-            ? index.get(active.id)
-            : index.get(owner(p.active[stage]))
+        : active?.stage === stage
+          ? index.get(active.id)
+          : index.get(owner(p.active[stage]))
     return { stage, id: actual?.id, status: actual?.status || 'planned' }
   })
   return {
@@ -454,11 +356,15 @@ export function composeTrace(
     latest,
     status,
     updated: p.updated,
-    job: job && { status: job.status, error: job.error, run: job.run, currentDelivery },
+    job: job && {
+      status: job.status,
+      error: job.error,
+      run: job.run,
+      currentResult: !!job.result && job.result.review === p.active.review,
+    },
     events: events.map(({ repair, ...e }) => ({
       ...e,
-      repair: repair && { stage: repair.stage, nodes: repair.nodes },
+      repair: repair && { stage: repair.stage },
     })),
-    deliveries: deliveries.map(({ chapters, pending, ...d }) => ({ ...d, pendingCount: pending?.length })),
   }
 }

@@ -35,7 +35,7 @@ import { Inspector } from './trace-inspector'
 import { Flow } from './trace-flow'
 import './run-trace.css'
 
-const names = { ...labels, parse: '文件解析', deliver: '文件交付' }
+const names = { ...labels, parse: '文件解析' }
 const modes = [
   ['执行树', ListTree],
   ['时间线', ChartNoAxesGantt],
@@ -82,11 +82,6 @@ function Strip({ tree, t, pick, now }) {
             <button className={status} disabled={!id} onClick={() => pick(id)} title={states[status]}>
               <StatusIcon status={status} />
               {names[stage]}
-              {stage === 'write' && task.progress && (
-                <b>
-                  {task.progress.done}/{task.progress.total}
-                </b>
-              )}
             </button>
           </React.Fragment>
         ))}
@@ -146,7 +141,7 @@ function Rows({ flat, selected, toggle, choose, timeline, now, locate }) {
             const ms =
               n.ms ??
               (n.status === 'running' && n.started ? Math.max(0, now - Date.parse(n.started)) : undefined)
-            const hint = n.error || n.model || n.result || n.chapter || states[n.status]
+            const hint = n.error || n.model || n.result || states[n.status]
             return (
               <div
                 key={n.id}
@@ -230,9 +225,7 @@ export function RunTrace(props) {
     new Set([
       runs[0]?.id,
       ...ancestors(current, map),
-      ...tree.rows
-        .filter((x) => x.kind === 'agent' && x.run === t.latest && (x.stage === 'write' || exception(x)))
-        .map((x) => x.id),
+      ...tree.rows.filter((x) => x.kind === 'agent' && x.run === t.latest && exception(x)).map((x) => x.id),
     ])
   const [open, expand] = useState(initial),
     [flowOpen, expandFlow] = useState(() => new Set([runs[0]?.id, ...ancestors(current, map)]))

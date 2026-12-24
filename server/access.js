@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { env } from '../core/model.js'
-import { put, find, get } from '../core/store.js'
+import { put, find } from '../core/store.js'
 import { hash, uid } from '../core/source.js'
 import { submit, status, retry } from '../core/bids.js'
 
@@ -69,7 +69,7 @@ export function access(http) {
     }
     const allowed =
       role === 'admin' ||
-      (req.method === 'GET' && !/\/(?:draft\.(md|docx)|delivery\/|runs\/)/i.test(req.path)) ||
+      (req.method === 'GET' && !/\/runs\//i.test(req.path)) ||
       (req.method === 'POST' &&
         (/^\/issues\/[\w-]+$/.test(req.path) ||
           (role === 'engineer' &&
@@ -113,29 +113,22 @@ export function access(http) {
         audit(tenant, '提交', b.id)
         return res.status(202).json(status(b))
       }
-      if (!['status', 'retry', 'download'].includes(body.action) || typeof body.id !== 'string')
+      if (!['status', 'retry'].includes(body.action) || typeof body.id !== 'string')
         return deny(400, '操作或任务编号无效')
       const b = find('bid', body.id)
       if (!b || b.tenant !== tenant) return deny(404, '任务不存在')
       if (body.action === 'status') return res.json(status(b))
       audit(tenant, body.action, b.id)
-      if (body.action === 'retry') return res.json(status(retry(b.id)))
-      if (!b.delivery || b.status !== 'done') return res.status(409).json({ error: '暂无可交付的文件' })
-      const d = get('delivery', b.delivery)
-      if (body.version != null && body.version !== d.version)
-        return res.status(409).json({ error: '版本已更新，请刷新任务' })
-      return res.attachment('bid-v' + d.version + '.docx').send(Buffer.from(d.body, 'base64'))
+      return res.json(status(retry(b.id)))
     } catch (e) {
-      res
-        .status(e.status || 400)
-        .json({
-          error:
-            e.status === 409
-              ? '该请求编号已用于另一份文件'
-              : e.message?.startsWith('文件') || e.message?.startsWith('需要有效')
-                ? e.message
-                : '请上传包含正文的 UTF-8 Markdown 文件（最多 100 万字符），并提供有效请求键。',
-        })
+      res.status(e.status || 400).json({
+        error:
+          e.status === 409
+            ? '该请求编号已用于另一份文件'
+            : e.message?.startsWith('文件') || e.message?.startsWith('需要有效')
+              ? e.message
+              : '请上传包含正文的 UTF-8 Markdown 文件（最多 100 万字符），并提供有效请求键。',
+      })
     }
   })
 }

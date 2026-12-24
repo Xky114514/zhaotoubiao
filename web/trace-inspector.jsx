@@ -3,7 +3,6 @@ import {
   Copy,
   ChevronDown,
   Play,
-  Download,
   ArrowUpRight,
   ChevronRight,
   ArrowLeft,
@@ -17,22 +16,15 @@ import { Glyph, StatusIcon } from './trace-icons'
 const fields = {
   project: '项目',
   unit: '评分子项',
-  node: '编写章节',
-  task: '编写要求',
+  node: '目录节点',
   index: '原文索引',
   conflicts: '冲突项',
-  checks: '检查结果',
-  manual: '人工确认',
   matrix: '响应矩阵',
-  pending: '待补充',
   passed: '审核通过',
-  previous: '上一版正文',
-  paragraphs: '段落',
   refs: '引用编号',
   required: '指定目录',
   quote: '原文摘录',
   tag: '分类',
-  approval: '目录评审',
   sections: '原文章节',
   requirements: '需求清单',
   nodes: '目录节点',
@@ -48,7 +40,6 @@ const fields = {
   result: '结果',
   reason: '原因',
   suggestion: '建议',
-  chapters: '章节',
   content: '内容',
   name: '名称',
   feedback: '反馈',
@@ -150,15 +141,11 @@ function Payload({ value }) {
 const purpose = {
   analyze: '从招标原文提取可执行要求、评分条件和证明材料。',
   outline: '把招标要求映射到投标目录，关联原文依据。',
-  review: '核对目录顺序和要求覆盖情况，决定是否可以开始编写。',
-  write: '按评审通过的目录编写各章，汇总为一份可复核的初稿。',
-  assess: '检查全文覆盖、事实依据和跨章节一致性，列出需要补充的材料。',
+  review: '核对目录顺序和要求覆盖情况，指出需要修正的问题。',
   input: '查看本次任务的原始材料。',
-  delivery: '封存通过复核的正文与交付版本。',
   parallel: '同一组工作同时发起，全部结束后进入下一步。',
-  chapter: '结合原文依据和章节要求生成正文，完成后交给正文生成步骤汇总。',
   decision: '根据复核结论决定是否退回修订。',
-  model: '向模型发送编制材料，并解析返回结果。',
+  model: '向模型发送分析材料，并解析返回结果。',
   program: '由本地程序执行规则或处理数据。',
   revision: '记录流程中的恢复、重排或版本变更。',
   subagent: '查看委派任务和执行结果。',
@@ -246,8 +233,7 @@ export function Preview({ n, tree, pick, detail, show }) {
           <div className="tr-totals">
             {[
               [n.requirements, '项要求'],
-              [n.chapters, '章正文'],
-              [n.pending, '项待补充'],
+              [n.outlineCount, '个目录项'],
               [n.revisions, '次自动修订'],
             ]
               .filter(([v]) => v != null)
@@ -258,14 +244,6 @@ export function Preview({ n, tree, pick, detail, show }) {
                 </div>
               ))}
           </div>
-        )}
-        {n.progress && (
-          <>
-            <progress value={n.progress.done} max={n.progress.total} />
-            <small>
-              已完成 {n.progress.done} / {n.progress.total} {n.progress.unit}
-            </small>
-          </>
         )}
         {!task && !run && <p>{n.kind === 'agent' ? purpose[n.stage] : purpose[n.kind]}</p>}
         {n.resolvedBy && <InfoLink n={tree.map.get(n.resolvedBy)} pick={pick} hint="查看后续处理" />}
@@ -579,14 +557,8 @@ export function Inspector({
           </>
         )}
       </div>
-      {(n.version || (n.delivery && meta.role === 'admin') || (n.call && debug)) && (
+      {(n.version || (n.call && debug)) && (
         <div className="tr-foot tr-row">
-          {n.delivery && meta.role === 'admin' && (
-            <a className="button" href={'/api/delivery/' + n.delivery} download>
-              <Download />
-              下载交付版本
-            </a>
-          )}
           {n.version && <button onClick={() => openVersion(n.version)}>查看步骤版本</button>}
           {n.call && debug && (
             <button

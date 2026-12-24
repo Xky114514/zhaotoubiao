@@ -110,8 +110,8 @@ test('Langfuse 原生 SDK 经本地模拟服务发送追踪、数据集与测评
   assert.ok(requests.some((r) => r.path.includes('ingestion') || r.path.includes('score')))
   assert.ok(requests.some((r) => r.path.includes('traces') && r.body.includes('bid.outline')))
   const config = { model: 'demo', promptVersion: 'demo-v1', provider: 'mock', system: 'private-system' }
-  const trace = await chain('assess', 'verification', config, async () => {
-    const response = await generation('assess.test', config, { text: 'private-input' }, async () => ({
+  const trace = await chain('review', 'verification', config, async () => {
+    const response = await generation('review.test', config, { text: 'private-input' }, async () => ({
       output: { text: 'private-output' },
       usage: { input_tokens: 21, output_tokens: 11 },
     }))
@@ -123,8 +123,8 @@ test('Langfuse 原生 SDK 经本地模拟服务发送追踪、数据集与测评
     .flatMap((r) => JSON.parse(r.body).resourceSpans)
     .flatMap((r) => r.scopeSpans)
     .flatMap((s) => s.spans)
-  const agent = spans.find((s) => s.name === 'bid.assess')
-  const child = spans.find((s) => s.name === 'assess.test')
+  const agent = spans.find((s) => s.name === 'bid.review')
+  const child = spans.find((s) => s.name === 'review.test')
   assert.equal(agent.traceId, trace.traceId)
   assert.equal(child.traceId, agent.traceId)
   assert.equal(child.parentSpanId, agent.spanId)

@@ -147,16 +147,16 @@ export function Guide() {
     <div className="stack">
       <h1>使用指南</h1>
       <section className="card padded stack">
-        <h3>自动编标</h3>
+        <h3>招标分析</h3>
         <p>
           <a className="brand" href="/" target="_blank">
             打开客户入口 ↗
           </a>
-          ，上传一份 UTF-8 Markdown 文件。复核通过后下载 Word 初稿，缺失材料需人工核实。
+          ，上传一份 UTF-8 Markdown 文件。分析完成后查看目录和对应的招标要求。
         </p>
         <h3>定位和修正</h3>
         <p>
-          从任务中心点开任务，选择运行批次。点击任意一行查看输入、输出和用量。在生成工作台处理退回或局部重写。通过复核后在详情页交付新版本。
+          从任务中心点开任务，选择运行批次。点击任意一行查看输入、输出和用量。在分析工作台修正招标要求或目录。评审通过后可在详情页同步客户结果。
         </p>
         <h3>本地实验</h3>
         <p>

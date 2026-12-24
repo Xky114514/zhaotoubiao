@@ -141,56 +141,6 @@ export async function recordCall(stage, label, config, input, invoke) {
     }
   }
 }
-// Store only scheduling boundaries and references. Payloads remain on the call
-// and version records, including when a chapter is reused across revisions.
-export async function trackBatch(items, worker, options, describe) {
-  if (!options.onSpan) return Promise.allSettled(items.map(worker))
-  const group =
-    items.length > 1
-      ? {
-          id: uid(),
-          kind: 'parallel',
-          title: '并行处理 ' + items.length + ' 项',
-          started: now(),
-          status: 'running',
-          size: items.length,
-        }
-      : null
-  if (group) options.onSpan(group)
-  function finish(span, status) {
-    span.status = status
-    span.ms = Date.now() - Date.parse(span.started)
-    options.onSpan(span)
-  }
-  const jobs = await Promise.allSettled(
-    items.map(async (item) => {
-      const span = {
-        id: uid(),
-        parentId: group?.id,
-        kind: 'chapter',
-        ...describe(item),
-        started: now(),
-        status: 'running',
-      }
-      options.onSpan(span)
-      try {
-        const value = await within({ span }, () => worker(item))
-        finish(span, value?.partial ? 'pending' : 'done')
-        return value
-      } catch (e) {
-        span.error = message(e)
-        finish(span, 'failed')
-        throw e
-      }
-    }),
-  )
-  if (group) finish(group, jobs.some((j) => j.status === 'rejected') ? 'failed' : 'done')
-  return jobs
-}
-export function markReuse(source, reason) {
-  const span = current().span
-  if (span) Object.assign(span, { reuse: reason, sourceCall: source?.callId })
-}
 export function interruptCalls() {
   for (const c of list('call'))
     if (c.status === 'running' && c.mode === 'production' && !live(c.pid))

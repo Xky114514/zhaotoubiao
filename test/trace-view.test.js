@@ -40,8 +40,8 @@ test('扩展节点概览使用中文字段，流程图保留实际并行分支�
     ['gate', 'decision', 'run', ['a']],
     ['b', 'agent', 'run', ['gate']],
     ['batch', 'parallel', 'b'],
-    ['c', 'chapter', 'batch'],
-    ['d', 'chapter', 'batch'],
+    ['c', 'subagent', 'batch'],
+    ['d', 'subagent', 'batch'],
     ['e', 'agent', 'run', ['b']],
   ].map(([id, kind, parentId, links = []]) => ({ id, title: id, kind, parentId, links }))
   const tree = traceTree({ nodes })

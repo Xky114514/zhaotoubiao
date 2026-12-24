@@ -5,13 +5,11 @@ export const kinds = {
   run: '运行批次',
   input: '用户输入',
   agent: 'Agent',
-  chapter: '章节与子项',
   model: '模型调用',
   program: '程序执行',
   parallel: '并行执行',
   decision: '条件判断',
   revision: '重试与修订',
-  delivery: '文件交付',
   subagent: '子 Agent',
   mcp: 'MCP 工具',
   retrieval: '知识库检索',
@@ -74,7 +72,6 @@ export function traceTree(data) {
       }
       if (n.kind === 'revision' && parent?.status === 'done') n.resolvedBy = parent.id
     }
-    if (n.kind === 'chapter' && !n.result) n.result = n.children.at(-1)?.result
   }
   const active = rows.filter((n) => n.status === 'running' && !['run', 'task'].includes(n.kind)).sort(ordered)
   const issues = rows
@@ -84,7 +81,7 @@ export function traceTree(data) {
   const focus =
     failures.findLast((n) => n.call || (n.kind === 'agent' && n.status === 'blocked')) || failures.at(-1)
   const current = (exception(task) ? focus : active.at(-1)) || task
-  const measured = rows.filter((n) => !['task', 'run', 'agent', 'parallel', 'chapter'].includes(n.kind))
+  const measured = rows.filter((n) => !['task', 'run', 'agent', 'parallel'].includes(n.kind))
   const highest = (field) => measured.filter((n) => n[field] > 0).sort((a, b) => b[field] - a[field])[0]
   return { map, task, runs, roots, rows, active, current, slow: highest('ms'), costly: highest('tokens') }
 }
@@ -105,7 +102,7 @@ export function visibleTree(tree, { query = '', kind = '', errors = false, scope
         (kind === 'revision' && (n.retry || n.revised || n.kind === 'decision'))) &&
       (!errors || exception(n)) &&
       (!q ||
-        [n.title, n.id, n.model, n.requestId, n.label, n.result, n.error, n.reason, n.chapter, kinds[n.kind]]
+        [n.title, n.id, n.model, n.requestId, n.label, n.result, n.error, n.reason, kinds[n.kind]]
           .join(' ')
           .toLowerCase()
           .includes(q))

@@ -1,6 +1,6 @@
 import { check, uid, split, hash } from './source.js'
 import { ids, configFor, configSchema } from './model.js'
-import { execute, compose } from './agents.js'
+import { execute } from './agents.js'
 import { put, get, list, related, atomic, message, live } from './store.js'
 import { within, current, callsFor, totals, now, scrub } from './ledger.js'
 import { z } from 'zod'
@@ -76,20 +76,14 @@ export function context(p) {
   for (const s of ids)
     if (p.active[s]) {
       const out = get('version', p.active[s]).output
-      if (s === 'review') input.approval = out
-      else if (s !== 'assess') Object.assign(input, out)
+      Object.assign(input, out)
     }
   return input
-}
-export function exportDraft(id) {
-  const p = project(id)
-  check(p.active.write, '请先生成正文')
-  return '# ' + p.name + '\n\n' + compose(get('version', p.active.write).output.chapters)
 }
 export async function standalone(stage, input, config, feedback) {
   const started = time(),
     run = uid(),
-    v = await within({ run, mode: 'debug', started, policy: { retries: 2, parallel: 3 } }, () =>
+    v = await within({ run, mode: 'debug', started, policy: { retries: 2 } }, () =>
       execute(stage, input, config, { feedback }),
     )
   return put(
@@ -101,8 +95,6 @@ export async function standalone(stage, input, config, feedback) {
 const command = z
   .object({
     stage: z.enum(ids).optional(),
-    node: z.string().optional(),
-    nodes: z.array(z.string()).min(1).optional(),
     feedback: z.string().max(6000).optional(),
     resume: z.boolean().optional(),
     config: configSchema.optional(),
@@ -118,12 +110,9 @@ function begin(id, body) {
     check(p.status !== 'running', '项目正在运行，请等待当前任务结束')
     const cmd = command.parse(body)
     if (cmd.basedOn) check(cmd.basedOn === p.updated, '项目版本已更新，请刷新后再试')
-    let start = cmd.stage || ids.find((s) => !p.active[s])
+    const start = cmd.stage || ids.find((s) => !p.active[s])
     if (cmd.resume && ['failed', 'checkpoint'].includes(p.status) && p.pending) {
-      check(
-        !cmd.stage && !cmd.node && !cmd.config && !cmd.configs && !cmd.feedback,
-        '续跑使用原配置，修改配置请重新运行',
-      )
+      check(!cmd.stage && !cmd.config && !cmd.configs && !cmd.feedback, '续跑使用原配置，修改配置请重新运行')
       const attempt = get('attempt', p.attempt)
       check(
         attempt.promptVersion === configFor(p.pending.stage, p.pending.config).promptVersion,
@@ -144,28 +133,14 @@ function begin(id, body) {
       )
       return put('project', { ...p, pid: process.pid, status: 'running', error: null })
     }
+    if (!start && p.status === 'blocked') throw Error('目录评审未通过，请先修正上游步骤')
     if (!start) throw Error('本轮已完成，请明确选择需要重新运行的 Agent')
     const index = ids.indexOf(start)
     check(
       ids.slice(0, index).every((s) => p.active[s]),
       '上游步骤未完成',
     )
-    check(index < 3 || context(p).approval?.passed, '目录评审未通过，请先手动触发修正')
-    check(
-      !cmd.node ||
-        (start === 'write' &&
-          p.active.write &&
-          context(p).nodes.some((n) => n.id === cmd.node || n.units?.includes(cmd.node))),
-      '局部重写需要有效的章节及已有正文',
-    )
-    if (cmd.nodes)
-      check(
-        start === 'write' &&
-          p.active.write &&
-          cmd.nodes.every((id) => context(p).nodes.some((n) => n.id === id || n.units?.includes(id))),
-        '局部重写范围无效',
-      )
-    const end = cmd.through || 'assess'
+    const end = cmd.through || 'review'
     check(ids.indexOf(end) >= index, '结束步骤早于起始步骤')
     const configs = { ...p.configs, ...cmd.configs }
     const settings = cmd.config || configs[start] || p.config
@@ -174,8 +149,6 @@ function begin(id, body) {
       stage: start,
       through: end,
       config: settings,
-      node: cmd.node,
-      nodes: cmd.nodes,
       feedback: cmd.feedback,
     }
     return resetStage({ ...p, configs }, pending)
@@ -226,18 +199,14 @@ export async function run(id, body = {}, slice = false) {
   let p = begin(id, body)
   try {
     while (p.status === 'running') {
-      const { stage, config, node, feedback, through } = p.pending
+      const { stage, config, feedback, through } = p.pending
       const a = get('attempt', p.attempt)
       const input = context(p)
-      const previous = a.prior[stage] ? get('version', a.prior[stage]).output : undefined
       const result = await within({ attempt: a.id }, () =>
         execute(stage, input, config, {
           slice,
           session: id,
-          node,
-          nodes: p.pending.nodes,
           feedback,
-          previous: previous?.chapters,
           cache: a.cache,
           onSpan(span) {
             const spans = (a.spans ??= {})
@@ -266,12 +235,10 @@ export async function run(id, body = {}, slice = false) {
             ...result,
             project: id,
             run: current().run,
-            nodes: p.pending.nodes,
             version,
             started: a.started,
             parents: p.active,
             previous: a.prior[stage],
-            node,
             feedback,
             mode: 'workflow',
             attempt: a.id,
@@ -283,7 +250,7 @@ export async function run(id, body = {}, slice = false) {
         const next = { ...p, active, attempt: null, pending: null, pid: null }
         if (result.output.passed === false) return put('project', { ...next, status: 'blocked' })
         if (stage === through)
-          return put('project', { ...next, status: stage === 'assess' ? 'done' : 'paused' })
+          return put('project', { ...next, status: stage === 'review' ? 'done' : 'paused' })
         const step = ids[ids.indexOf(stage) + 1]
         const nextProject = resetStage(next, { stage: step, through, config: p.configs?.[step] || p.config })
         return slice ? put('project', { ...nextProject, status: 'checkpoint', pid: null }) : nextProject
@@ -304,13 +271,16 @@ export function restore(id, version) {
   return atomic(() => {
     const p = get('project', id),
       v = get('version', version)
-    check(v.project === id && p.status !== 'running', '此版本不属于当前项目，或项目正在运行')
+    check(
+      ids.includes(v.stage) && v.project === id && p.status !== 'running',
+      '无法恢复此版本，请检查版本所属项目、阶段或运行状态',
+    )
     const active = { ...v.parents, [v.stage]: v.id }
     put('event', { project: id, type: 'restore', before: p.active, active }, true)
     return put('project', {
       ...p,
       active,
-      status: v.output.passed === false ? 'blocked' : v.stage === 'assess' ? 'done' : 'paused',
+      status: v.output.passed === false ? 'blocked' : v.stage === 'review' ? 'done' : 'paused',
       pending: null,
       attempt: null,
       pid: null,

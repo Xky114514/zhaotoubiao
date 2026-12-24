@@ -11,7 +11,7 @@ Object.assign(process.env, {
 })
 const { scoped } = await import('../core/store.js')
 const { customerTenant, customerRequest } = await import('../core/cloud-customer.js')
-test('客户上传、隔离、跨请求恢复和版本下载', async () => {
+test('客户上传、隔离、跨请求恢复和目录评审', async () => {
   const hash = createHash('sha256').update('test').digest('hex')
   assert.equal(customerTenant('Bearer invalid', hash), null)
   const tenant = customerTenant('Bearer test', hash)
@@ -36,9 +36,12 @@ test('客户上传、隔离、跨请求恢复和版本下载', async () => {
     state = await request({ action: 'status', id, advance: true })
     if (!['queued', 'running'].includes(state.status)) break
   }
-  assert.ok(['done', 'pending'].includes(state.status), state.status)
-  const download = { action: 'download', id, version: state.version }
-  await assert.rejects(request(download, 'other'), /任务不存在/)
-  await assert.rejects(request({ ...download, version: 0 }), /版本已更新/)
-  assert.equal((await request(download)).subarray(0, 2).toString(), 'PK')
+  assert.equal(state.status, 'done')
+  assert.equal(state.stage, 'review')
+  assert.equal(state.completed, 3)
+  assert.equal(state.result.review.passed, true)
+  assert.equal(state.result.nodes.length, 3)
+  assert.ok(state.result.requirements.length)
+  assert.deepEqual(await request({ action: 'status', id }), state)
+  await assert.rejects(request({ action: 'download', id }), /无效的任务请求/)
 })

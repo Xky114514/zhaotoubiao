@@ -29,9 +29,7 @@ export async function legacyTrace(p) {
     attempts: raw.attempts.slice().reverse(),
     calls: raw.calls,
     events: raw.events.slice().reverse(),
-    deliveries: raw.deliveries.slice().reverse(),
     job: raw.job,
-    readCall: (id) => raw.calls.find((c) => c.id === id),
   }
   return {
     ...composeTrace(records),

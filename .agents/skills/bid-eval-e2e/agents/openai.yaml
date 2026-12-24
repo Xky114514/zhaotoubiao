@@ -1,4 +1,4 @@
 interface:
   display_name: "标研工坊 · 端到端流程测评"
-  short_description: "使用冻结样本检查标书全链路回归、阻断环节和质量变化，定位回归并给出复核建议"
+  short_description: "使用冻结样本检查招标分析全流程回归、阻断环节和质量变化，定位回归并给出复核建议"
   default_prompt: "使用 $bid-eval-e2e 在固定样本上测评端到端流程并解释差异。"

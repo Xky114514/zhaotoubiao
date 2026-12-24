@@ -6,16 +6,14 @@ import {
   FileText,
   CloudUpload,
   Check,
-  Download,
   AlertCircle,
   LockKeyhole,
   ArrowRight,
   FileCheck2,
   RotateCw,
-  X,
   KeyRound,
 } from 'lucide-react'
-import { Modal, Spinner, fmt } from './common'
+import { Modal, Spinner, fmt, stages } from './common'
 import './customer.css'
 import example from '../samples/maintenance.md?raw'
 function Brand() {
@@ -105,9 +103,9 @@ function Art() {
   )
 }
 const hosted = import.meta.env.VITE_PREVIEW === '1'
-const storage = 'bid-chat-v1'
-const steps = ['queued', 'analyze', 'outline', 'review', 'write', 'assess', 'delivery']
-const names = ['正在排队', '读标分析', '拟定目录', '审核目录', '撰写正文', '全文复核', '组装交付']
+const storage = 'tender-analysis-v1'
+const steps = ['queued', ...stages]
+const names = ['正在排队', '读标分析', '拟定目录', '审核目录']
 async function request(data) {
   const token = sessionStorage.getItem('client-key')
   const r = await fetch('/v1/bids', {
@@ -116,26 +114,61 @@ async function request(data) {
     body: JSON.stringify(data),
   })
   if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || '服务暂时不可用，请稍后重试')
-  return data.action === 'download' ? r.blob() : r.json()
+  return r.json()
+}
+export function AnalysisResult({ result }) {
+  const { requirements, nodes } = result
+  const lookup = new Map(requirements.map((r) => [r.id, r]))
+  return (
+    <div className="analysis-result">
+      <h4>
+        <FileCheck2 size={18} />
+        投标目录 · {nodes.length} 项
+      </h4>
+      <p className="muted">共提取 {requirements.length} 条要求。展开目录项查看要求和原文摘录。</p>
+      {nodes.map((n) => (
+        <details key={n.id}>
+          <summary>
+            <b>
+              {n.id}　{n.title}
+            </b>
+            　{n.requirements.length} 条要求
+          </summary>
+          {n.requirements.map((id) => {
+            const r = lookup.get(id)
+            return (
+              <div key={id}>
+                <small>
+                  {r.kind} · 原文 {r.source}
+                </small>
+                <p>{r.text}</p>
+                {r.quote !== r.text && <blockquote>{r.quote}</blockquote>}
+              </div>
+            )
+          })}
+        </details>
+      ))}
+    </div>
+  )
 }
 export function Customer() {
   const [past, setPast] = useState(() => JSON.parse(localStorage.getItem(storage) || '[]'))
   const [bid, setBid] = useState(null),
-    [id, pick] = useState(localStorage.getItem('current-bid'))
+    [id, pick] = useState(localStorage.getItem('current-analysis'))
   const [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
     [modal, setModal] = useState(''),
     [drag, setDrag] = useState(false)
   const ref = useRef(null)
   const [credential, setCredential] = useState(() => sessionStorage.getItem('client-key'))
-  const complete = ['done', 'pending'].includes(bid?.status),
+  const complete = bid?.status === 'done',
     halt = ['failed', 'blocked'].includes(bid?.status)
   function change(next) {
     fail('')
     setBid(null)
     pick(next)
-    if (next) localStorage.setItem('current-bid', next)
-    else localStorage.removeItem('current-bid')
+    if (next) localStorage.setItem('current-analysis', next)
+    else localStorage.removeItem('current-analysis')
     setModal('')
   }
   useEffect(() => {
@@ -180,11 +213,11 @@ export function Customer() {
       const markdown = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
       if (!markdown.trim() || markdown.length > 1e6) throw Error('文件内容为空或超过 100 万字符')
       const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))).join('-')
-      const saved = JSON.parse(localStorage.getItem('bid-submit') || '{}')
+      const saved = JSON.parse(localStorage.getItem('analysis-submit') || '{}')
       const key = saved.digest === digest ? saved.key : crypto.randomUUID()
-      localStorage.setItem('bid-submit', JSON.stringify({ digest, key }))
+      localStorage.setItem('analysis-submit', JSON.stringify({ digest, key }))
       const data = await request({ action: 'submit', filename: f.name, markdown, key })
-      localStorage.removeItem('bid-submit')
+      localStorage.removeItem('analysis-submit')
       const next = [
         { id: data.id, filename: f.name, time: Date.now() },
         ...past.filter((x) => x.id !== data.id),
@@ -199,20 +232,11 @@ export function Customer() {
       setBusy(false)
     }
   }
-  async function action(kind) {
+  async function retry() {
     setBusy(true)
     fail('')
     try {
-      const result = await request({ action: kind, id, version: bid.version })
-      if (kind === 'retry') {
-        setBid(result)
-        return
-      }
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(result)
-      a.download = bid.filename.slice(0, -3) + '-投标初稿-V' + bid.version + '.docx'
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+      setBid(await request({ action: 'retry', id }))
     } catch (e) {
       fail(e.message)
     } finally {
@@ -245,8 +269,8 @@ export function Customer() {
         {!id ? (
           <>
             <Art />
-            <h1>上传招标文件，生成投标初稿</h1>
-            <p className="intro">自动梳理招标要求、编排目录并逐章撰写，复核后交付可编辑的 Word 文档。</p>
+            <h1>上传招标文件，梳理投标要求</h1>
+            <p className="intro">提取关键要求，拟定投标目录，逐项核对原文依据和目录覆盖情况。</p>
             <div
               className={'dropbox ' + (drag ? 'hover' : '')}
               onDragOver={(e) => {
@@ -292,7 +316,7 @@ export function Customer() {
               onClick={() => upload(new File([example], '图书馆运维示例.md', { type: 'text/markdown' }))}
             >
               <FileText />
-              使用示例生成初稿
+              用示例体验招标分析
               <ArrowUpRight />
             </button>
             <div className="customer-note">
@@ -314,9 +338,9 @@ export function Customer() {
                   {!bid
                     ? '正在恢复进度'
                     : complete
-                      ? '投标文件初稿已生成'
+                      ? '分析完成，目录评审通过'
                       : halt
-                        ? '本次生成尚未完成'
+                        ? '本次分析尚未完成'
                         : names[current] || '正在处理'}
                 </h3>
                 <small>任务编号　{id}</small>
@@ -340,35 +364,17 @@ export function Customer() {
                           )}
                         </span>
                         {label}
-                        {i === 3 && bid.total > 0 ? ' ' + bid.completed + '/' + bid.total : ''}
                       </div>
                     ))}
                   </div>
                 )}
                 {complete ? (
-                  <>
-                    <div className="attachment">
-                      <FileCheck2 />
-                      <div>
-                        <b>投标文件初稿 V{bid.version}</b>
-                        <small>Word 文档　可编辑</small>
-                      </div>
-                      <button className="primary" disabled={busy} onClick={() => action('download')}>
-                        <Download />
-                        下载初稿
-                      </button>
-                    </div>
-                    <h4>递交前请核实以下事项</h4>
-                    {bid.pending.map((s) => (
-                      <p key={s}>· {s}</p>
-                    ))}
-                    <p className="muted">请核对原件、报价和签章要求。本文件为初稿，不可直接递交。</p>
-                  </>
+                  <AnalysisResult result={bid.result} />
                 ) : halt ? (
                   <>
                     <p>{bid.error}</p>
                     {bid.status === 'failed' && (
-                      <button onClick={() => action('retry')} disabled={busy}>
+                      <button onClick={retry} disabled={busy}>
                         <RotateCw />
                         从断点重试
                       </button>
@@ -377,7 +383,7 @@ export function Customer() {
                 ) : (
                   <p className="muted">
                     {hosted
-                      ? '请保持页面打开。关闭后可从历史任务继续生成。'
+                      ? '请保持页面打开。关闭后可从历史任务继续分析。'
                       : '可离开此页面，稍后在历史任务中查看结果。'}
                   </p>
                 )}
@@ -392,11 +398,11 @@ export function Customer() {
           </p>
         )}
       </div>
-      <div className="customer-foot">标研工坊　智能编标助手</div>
+      <div className="customer-foot">标研工坊　招标分析助手</div>
       {modal === 'history' && (
         <Modal title="历史任务" close={() => setModal('')}>
           <div className="stack smallgap">
-            {!past.length && <p className="muted">当前浏览器还没有生成记录。</p>}
+            {!past.length && <p className="muted">当前浏览器还没有分析记录。</p>}
             {past.map((x) => (
               <button className="between" key={x.id} onClick={() => change(x.id)}>
                 {x.filename}
@@ -421,7 +427,7 @@ export function Customer() {
                 return
               }
               localStorage.removeItem(storage)
-              localStorage.removeItem('bid-submit')
+              localStorage.removeItem('analysis-submit')
               setPast([])
               change(null)
             }}

@@ -4,9 +4,6 @@ import { readFileSync } from 'node:fs'
 import { split, requiredTitles } from '../core/source.js'
 import { execute } from '../core/agents.js'
 import { analyzeIndexed, indexedNodes } from '../core/indexing.js'
-import { temperatureConflict, checkDrill, assessIndexed, assembleChapters } from '../core/forms.js'
-import { assemble } from '../core/document.js'
-import { unzipSync, strFromU8 } from 'fflate'
 
 const md = [
   '# 招标文件信息',
@@ -63,81 +60,15 @@ test('目录独立评审拦截错绑子项', async () => {
   const result = await execute('review', bad, {}, { fixture: true })
   assert.equal(result.output.passed, false)
 })
-test('评分子项断点复用及局部重写', async () => {
-  const approval = (await execute('review', x, {}, { fixture: true })).output
-  const cache = {}
-  const options = {
-    fixture: true,
-    cache,
-    onProgress(c, v) {
-      cache[c.key] = v
-    },
+test('结构化路径保留冲突、子项和目录评审结果', async () => {
+  const data = { sections }
+  for (const stage of ['analyze', 'outline', 'review']) {
+    const { output } = await execute(stage, data, {}, { fixture: true })
+    Object.assign(data, output)
   }
-  const partial = await execute('write', { ...x, approval }, {}, { ...options, slice: true })
-  assert.equal(partial.partial, true)
-  const programs = []
-  const full = await execute(
-    'write',
-    { ...x, approval },
-    {},
-    { ...options, onProgram: (step) => programs.push(step) },
-  )
-  assert.equal(programs.length, 2)
-  assert.ok(programs.every((s) => s.status === 'done' && s.ms >= 0))
-  assert.equal(programs[1].parsed.章节.length, full.output.chapters.length)
-  assert.deepEqual(
-    full.calls.map((c) => c.cached),
-    [true, false],
-  )
-  const retry = await execute(
-    'write',
-    { ...x, approval },
-    {},
-    { fixture: true, node: 'N2.2', previous: full.output.chapters },
-  )
-  assert.deepEqual(
-    retry.calls.map((c) => c.label),
-    ['N2.2'],
-  )
-  assert.deepEqual(retry.output.chapters[1].units[0], full.output.chapters[1].units[0])
-})
-test('冲突只入待办，假设有标记，漏算签收或伪造事实应阻止交付', async () => {
-  const tasks = new Map(
-    units.map((r) => [
-      r.unit,
-      {
-        id: r.unit,
-        title: r.text,
-        requirement: r.id,
-        lines: r.lines,
-        body:
-          r.text +
-          '接到临时加餐需求后由调度员指派专人跟踪。退货时隔离问题批次，更换后现场验收并签收。' +
-          '双方核对批次和签收记录并留档。'.repeat(17),
-      },
-    ]),
-  )
-  const chapters = assembleChapters(x, a, tasks)
-  const assessment = assessIndexed({ ...x, chapters }, a)
-  assert.equal(assessment.passed, true)
-  assert.equal(assessment.manual[0].node, 'N3')
-  assert.ok(checkDrill(chapters[1].body, 120))
-  assert.equal(checkDrill(chapters[1].body, 60), false)
-  const doc = await assemble('演示', { ...x, chapters, approval: { passed: true }, ...assessment })
-  assert.ok(doc.pending.some((t) => t.includes('基准价')))
-  assert.match(strFromU8(unzipSync(doc.bytes)['word/document.xml']), /<w:tbl>/)
-  chapters[1].body = chapters[1].body.replace('入校签收', '其他')
-  chapters[2].body += '我公司已取得全部资质。'
-  const blocked = assessIndexed({ ...x, chapters }, a)
-  assert.ok(blocked.issues.some((i) => i.node === 'N2.1'))
-  assert.ok(blocked.issues.some((i) => i.node === 'N3' && i.message.includes('企业事实')))
-})
-
-test('车厢温度区分演练读数与需求上限', () => {
-  const requirement = '配送过程中车厢温度为小于或等于8℃'
-  assert.equal(temperatureConflict('车厢温度显示7.2℃，车厢温度不高于8℃', requirement), false)
-  assert.equal(temperatureConflict('车厢温度显示8.2℃', requirement), true)
-  assert.equal(temperatureConflict('车厢温度不高于10℃', requirement), true)
+  assert.ok(data.passed)
+  assert.deepEqual(data.nodes, x.nodes)
+  assert.deepEqual(data.conflicts, a.conflicts)
 })
 test('外部学校原文回归，不读示范稿', { skip: !process.env.BID_SAMPLE_MD }, () => {
   const source = readFileSync(process.env.BID_SAMPLE_MD, 'utf8')

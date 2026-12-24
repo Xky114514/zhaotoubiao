@@ -24,7 +24,7 @@ import './studio.css'
 
 const nav = [
   ['tasks', '任务中心', ListFilter],
-  ['work', '生成工作台', PanelsTopLeft],
+  ['work', '分析工作台', PanelsTopLeft],
   ['debug', 'Agent 调试', Boxes],
   ['config', '模型与 Prompt', Layers],
   ['datasets', '数据集管理', Database],
