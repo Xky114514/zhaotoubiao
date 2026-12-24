@@ -1,0 +1,276 @@
+.customer {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 50% 26%, #ebf8f2 0%, transparent 52%),
+    linear-gradient(180deg, #f6faf8, #f9fbfa 77%, #f3f7f5);
+  color: #142f2a;
+}
+.customer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 21px clamp(20px, 4vw, 80px);
+}
+.customer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  letter-spacing: 0.6px;
+  font-weight: 700;
+}
+.customer-top button {
+  border-radius: 20px;
+}
+.conversation {
+  max-width: 780px;
+  width: 92%;
+  margin: auto;
+  text-align: center;
+  padding: 20px 0 10vh;
+}
+.heroart {
+  width: 350px;
+  max-width: 78%;
+  margin-bottom: 16px;
+}
+.conversation h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  letter-spacing: -1px;
+  font-weight: 650;
+}
+.intro {
+  font-size: 16px;
+  color: #627671;
+  margin: 15px auto 36px;
+}
+.dropbox {
+  cursor: pointer;
+  padding: 10px;
+  border: 1px solid #dce8e3;
+  background: white;
+  border-radius: 23px;
+  box-shadow:
+    0 14px 50px #1e523d0b,
+    0 3px 8px #1e523d06;
+}
+.drop-inner {
+  padding: 36px 32px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  text-align: left;
+  border: 1.5px dashed #bbd4c9;
+  border-radius: 15px;
+  background: #fcfefd;
+}
+.drop-inner:hover,
+.hover .drop-inner {
+  background: #f3fbf7;
+  border-color: #408d75;
+}
+.drop-inner strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+.customer small {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.cloud {
+  display: grid;
+  place-items: center;
+  background: #e4f4ec;
+  border-radius: 16px;
+  width: 56px;
+  height: 56px;
+  color: #18735e;
+}
+.cloud svg {
+  width: 28px;
+  height: 28px;
+}
+.drop-inner button,
+.attachment button {
+  margin-left: auto;
+  padding: 13px 21px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.customer-note,
+.customer-error {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  margin-top: 20px;
+  color: #75847f;
+}
+.customer-foot {
+  text-align: center;
+  color: #899a94;
+  font-size: 12px;
+  padding: 24px;
+}
+.customer-error {
+  color: #ac482e;
+}
+.login {
+  align-items: center;
+  justify-content: center;
+}
+.login form {
+  max-width: 405px;
+  width: 92%;
+  padding: 36px;
+  box-shadow: 0 10px 50px #25372909;
+}
+.login .customer-brand {
+  margin-bottom: 12px;
+}
+.hasjob {
+  text-align: left;
+  padding: 40px 0;
+}
+.client-file,
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 14px;
+  background: #e1f2e9;
+  width: fit-content;
+  padding: 16px 22px;
+  margin: 0 0 24px auto;
+  color: #125e4d;
+  overflow-wrap: anywhere;
+}
+.assistant-bubble {
+  display: flex;
+  gap: 16px;
+}
+.answer {
+  border: 1px solid var(--line);
+  padding: 28px;
+  border-radius: 0 18px 18px 18px;
+  background: white;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.answer p {
+  margin: 12px 0 0;
+}
+.answer h3 {
+  font-size: 20px;
+}
+.progress-steps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 30px 0;
+  color: #7c8b86;
+  font-size: 13px;
+}
+.progress-steps > div {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.progress-steps span {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eff3f1;
+}
+.step-live,
+.step-done {
+  color: var(--green);
+}
+.step-live span,
+.step-done span {
+  background: var(--green);
+  color: white;
+}
+.attachment {
+  width: auto;
+  margin: 12px 0;
+}
+@media (max-width: 720px) {
+  .customer-brand {
+    font-size: 16px;
+  }
+  .customer-top {
+    padding: 18px 12px;
+  }
+  .customer-top button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .drop-inner {
+    flex-direction: column;
+    text-align: center;
+    padding: 24px 14px;
+  }
+  .drop-inner button {
+    margin: 0;
+  }
+  .customer-note {
+    font-size: 12px;
+  }
+  .intro {
+    font-size: 14px;
+    margin: 12px auto 24px;
+  }
+  .conversation {
+    padding-bottom: 20px;
+  }
+  .assistant-bubble > img {
+    display: none;
+  }
+  .progress-steps {
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 20px;
+  }
+  .answer {
+    padding: 18px;
+  }
+  .attachment {
+    flex-wrap: wrap;
+  }
+  .attachment button {
+    width: 100%;
+  }
+}
+
+.customer .sample {
+  margin-top: 20px;
+  font-size: 14px;
+}
+@media (max-height: 790px) and (min-width: 721px) {
+  .heroart {
+    width: 255px;
+    margin-bottom: 7px;
+  }
+  .conversation {
+    padding: 10px 0 25px;
+  }
+  .intro {
+    margin: 10px auto 24px;
+  }
+  .drop-inner {
+    padding: 25px 28px;
+  }
+  .customer-note {
+    margin-top: 10px;
+  }
+  .customer-foot {
+    padding: 14px;
+  }
+}

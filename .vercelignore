@@ -1,0 +1,9 @@
+.local
+.env*
+.git
+.agents
+node_modules
+dist
+test
+*.md
+!samples/*.md

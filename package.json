@@ -1,0 +1,43 @@
+{
+  "name": "bidscope",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "node server/index.js",
+    "bid": "node cli.js",
+    "migrate": "node scripts/migrate.js",
+    "baseline": "node scripts/baseline.js",
+    "demo": "node scripts/verify-bid.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "dev": "vite --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@langchain/core": "^1.5.7",
+    "@langfuse/client": "^6.2.0",
+    "@langfuse/otel": "^6.2.0",
+    "@langfuse/tracing": "^6.2.0",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/sdk-trace-node": "^2.12.2",
+    "@vercel/blob": "^3.0.1",
+    "docx": "^9.19.0",
+    "express": "^5.3.0",
+    "fflate": "^0.8.4",
+    "jsonrepair": "^3.15.0",
+    "lucide-react": "^1.96.0",
+    "marked": "^16.4.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.2.0",
+    "prettier": "^3.10.3",
+    "vite": "^7.3.8"
+  }
+}

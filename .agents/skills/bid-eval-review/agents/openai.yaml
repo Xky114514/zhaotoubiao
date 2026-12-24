@@ -1,0 +1,4 @@
+interface:
+  display_name: "标研工坊 · 目录评审测评"
+  short_description: "使用冻结样本检查目录缺项检出率和误报风险，定位回归并给出复核建议"
+  default_prompt: "使用 $bid-eval-review 在固定样本上测评目录评审并解释差异。"

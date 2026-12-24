@@ -1,0 +1,227 @@
+.shell aside .logo {
+  height: 74px;
+}
+.shell aside nav {
+  gap: 2px;
+}
+.shell nav button {
+  padding: 10px 12px;
+}
+.shell .recent {
+  flex: 1;
+  min-height: 55px;
+}
+.shell aside footer {
+  flex-shrink: 0;
+}
+.studio {
+  gap: 20px;
+}
+.studio .card {
+  min-width: 0;
+}
+.studio h1 {
+  font-size: 25px;
+  letter-spacing: -0.4px;
+  overflow-wrap: anywhere;
+}
+.studio h1 + p {
+  margin-top: 6px;
+}
+.studio .columns {
+  gap: 18px;
+}
+.studio .padded {
+  padding: 22px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.metrics > .card {
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.metrics .between {
+  color: #566969;
+  font-size: 13px;
+}
+.metrics svg {
+  color: var(--green);
+}
+.metrics strong {
+  font-size: 24px;
+  letter-spacing: -0.4px;
+}
+.trend {
+  height: 168px;
+  display: flex;
+  align-items: end;
+  justify-content: space-evenly;
+}
+.trend button {
+  flex: 1;
+  border: 0;
+  flex-direction: column;
+  padding: 5px;
+  font-size: 12px;
+}
+.trend span {
+  width: 60%;
+  border-radius: 4px 4px 0 0;
+  min-width: 4px;
+}
+.trend small {
+  font-size: 11px;
+}
+.tabscroll {
+  overflow: auto;
+}
+.gridtable {
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+  width: 100%;
+  margin-top: 14px;
+}
+.gridtable th,
+.gridtable td {
+  border-bottom: 1px solid #edf0f0;
+  padding: 9px 6px;
+  font-weight: 400;
+}
+.gridtable th {
+  color: #728182;
+  background: #f7f9f9;
+  font-size: 12px;
+}
+.gridtable.tasks {
+  white-space: nowrap;
+}
+.tasks td {
+  padding: 13px 7px;
+}
+.tasks tr {
+  cursor: pointer;
+}
+.tasks tr:hover {
+  background: #f3f9f7;
+}
+.tasks td small {
+  display: block;
+}
+.tasks td button.plain {
+  max-width: 270px;
+  text-align: left;
+  padding: 0;
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  color: #1d443a;
+  font-weight: 600;
+}
+.filters input,
+.filters select,
+.studio .flex > input,
+.studio .flex > select {
+  width: auto;
+  max-width: 100%;
+  font-size: 13px;
+}
+.switches .on {
+  background: var(--tint);
+  color: var(--green);
+  font-weight: 600;
+}
+.studio pre {
+  max-height: 420px;
+  overflow: auto;
+  font-size: 12px;
+  word-break: break-word;
+}
+.studio p {
+  overflow-wrap: anywhere;
+}
+.studio dl > div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.studio dt {
+  color: #7a898b;
+}
+.studio dd {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.switches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.switches button {
+  background: none;
+  border: 0;
+}
+.release,
+.evidence {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.evidence p {
+  white-space: pre-wrap;
+  margin: 8px auto;
+}
+.studio .stack label.check input {
+  width: auto;
+}
+.studio select,
+.studio input {
+  max-width: 100%;
+}
+@media (max-width: 1100px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studio .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .studio .padded,
+  .metrics > .card {
+    padding: 13px;
+  }
+  .studio .between {
+    flex-wrap: wrap;
+  }
+  .metrics {
+    gap: 10px;
+  }
+  .studio h1 {
+    font-size: 20px;
+  }
+  .metrics strong {
+    font-size: 20px;
+  }
+  .trend small {
+    font-size: 9px;
+  }
+  .trend button {
+    padding: 2px;
+  }
+}
+.task-stats {
+  padding: 4px 20px;
+}
+.task-stats summary {
+  font-weight: 600;
+}
+.task-stats .columns {
+  padding: 8px 0 16px;
+}

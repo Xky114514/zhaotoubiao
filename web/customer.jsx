@@ -1,0 +1,452 @@
+import React, { useState, useEffect, useRef } from 'react'
+import {
+  ArrowUpRight,
+  Plus,
+  History,
+  FileText,
+  CloudUpload,
+  Check,
+  Download,
+  AlertCircle,
+  LockKeyhole,
+  ArrowRight,
+  FileCheck2,
+  RotateCw,
+  X,
+  KeyRound,
+} from 'lucide-react'
+import { Modal, Spinner, fmt } from './common'
+import './customer.css'
+import example from '../samples/maintenance.md?raw'
+function Brand() {
+  return (
+    <div className="customer-brand">
+      <img src="/mark.svg" width="34" height="34" />
+      标研工坊
+    </div>
+  )
+}
+function Art() {
+  return (
+    <svg viewBox="0 0 360 162" aria-hidden="true" className="heroart">
+      <defs>
+        <linearGradient id="green" x2=".8" y2="1">
+          <stop stopColor="#39aa88" />
+          <stop offset="1" stopColor="#08654f" />
+        </linearGradient>
+        <linearGradient id="paper" x2="1" y2="1">
+          <stop stopColor="white" />
+          <stop offset="1" stopColor="#f5fbf9" />
+        </linearGradient>
+        <filter id="shadow" x="-60%" width="220%" y="-60%" height="240%">
+          <feDropShadow dx="0" dy="8" stdDeviation="7" floodColor="#164939" floodOpacity=".13" />
+        </filter>
+      </defs>
+      <g fill="none" stroke="#94cbb8" strokeWidth="1" strokeDasharray="4 5">
+        <path d="M20 102 C -10 48 118 73 149 90 S348 128 342 64 C336 20 271 38 256 57" />
+        <path d="M55 120 C99 152 302 130 287 68" />
+      </g>
+      <g fill="#b2decf">
+        <circle cx="77" cy="70" r="4" />
+        <circle cx="287" cy="111" r="4" />
+        <circle cx="324" cy="40" r="3" />
+      </g>
+      <g transform="rotate(-16 160 85)" filter="url(#shadow)">
+        <rect x="102" y="28" width="88" height="109" rx="9" fill="#e3f4ee" stroke="#a2d5c2" />
+        <path
+          d="M115 49h40m-40 10h55m-55 10h55m-55 10h55"
+          stroke="#8dbdaa"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      </g>
+      <g transform="rotate(14 207 83)" filter="url(#shadow)">
+        <rect x="170" y="22" width="88" height="110" rx="9" fill="url(#green)" />
+        <path d="M227 38h18m-18 8h18m-18 8h18" stroke="#c1edde" strokeWidth="2" strokeLinecap="round" />
+      </g>
+      <g transform="rotate(-3 178 80)" filter="url(#shadow)">
+        <path
+          d="M140 12H209L231 34V129Q231 139 221 139H140Q130 139 130 129V22Q130 12 140 12"
+          fill="url(#paper)"
+          stroke="#b2d8cb"
+        />
+        <path d="M208 12V28Q208 35 215 35H231" fill="#d1ebe2" />
+        <rect x="145" y="32" width="25" height="6" rx="2" fill="#21816a" />
+        <path
+          d="M146 53H213M146 63H213M146 73H193M146 104H175M146 114H190"
+          stroke="#b1cec4"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <path d="M146 90H182" stroke="#298568" strokeWidth="5" strokeLinecap="round" />
+      </g>
+      <circle
+        cx="227"
+        cy="114"
+        r="23"
+        fill="url(#green)"
+        stroke="#f7fcfa"
+        strokeWidth="4"
+        filter="url(#shadow)"
+      />
+      <path
+        d="M218 114l6 6 13-14"
+        stroke="white"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path
+        d="M82 20q2 11 13 13-11 2-13 13-2-11-13-13 11-2 13-13M284 13q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8"
+        fill="#db9f35"
+      />
+    </svg>
+  )
+}
+const storage = 'bid-chat-v1'
+const steps = ['queued', 'analyze', 'outline', 'review', 'write', 'assess', 'delivery']
+const names = ['正在排队', '读标分析', '拟定目录', '审核目录', '撰写正文', '全文复核', '组装交付']
+async function request(data) {
+  const token = sessionStorage.getItem('client-key')
+  const r = await fetch('/v1/bids', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(data),
+  })
+  if (!r.ok) throw Error((await r.json()).error)
+  return data.action === 'download' ? r.blob() : r.json()
+}
+export function Customer() {
+  const [past, setPast] = useState(() => JSON.parse(localStorage.getItem(storage) || '[]'))
+  const [bid, setBid] = useState(null),
+    [id, pick] = useState(localStorage.getItem('current-bid'))
+  const [busy, setBusy] = useState(false),
+    [error, fail] = useState(''),
+    [modal, setModal] = useState(''),
+    [drag, setDrag] = useState(false)
+  const ref = useRef(null)
+  const complete = ['done', 'pending'].includes(bid?.status),
+    halt = ['failed', 'blocked'].includes(bid?.status)
+  function change(next) {
+    fail('')
+    setBid(null)
+    pick(next)
+    if (next) localStorage.setItem('current-bid', next)
+    else localStorage.removeItem('current-bid')
+    setModal('')
+  }
+  useEffect(() => {
+    if (!id || complete || bid?.status === 'failed') return
+    let active = true,
+      timer
+    async function load() {
+      try {
+        const state = await request({ action: 'status', id })
+        if (active) {
+          setBid(state)
+          fail('')
+        }
+      } catch (e) {
+        if (active) fail(e.message)
+      }
+      if (active) timer = setTimeout(load, 2000)
+    }
+    load()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [id, complete, halt, bid?.status])
+  async function upload(f) {
+    setDrag(false)
+    if (!f || busy) return
+    setBusy(true)
+    fail('')
+    try {
+      if (!/\.md$/i.test(f.name) || f.size > 4e6) throw Error('请选择不超过 100 万字符的 .md 文件')
+      const buffer = await f.arrayBuffer()
+      const markdown = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+      if (!markdown.trim() || markdown.length > 1e6) throw Error('文件内容为空或超过 100 万字符')
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))).join('-')
+      const saved = JSON.parse(localStorage.getItem('bid-submit') || '{}')
+      const key = saved.digest === digest ? saved.key : crypto.randomUUID()
+      localStorage.setItem('bid-submit', JSON.stringify({ digest, key }))
+      const data = await request({ action: 'submit', filename: f.name, markdown, key })
+      localStorage.removeItem('bid-submit')
+      const next = [
+        { id: data.id, filename: f.name, time: Date.now() },
+        ...past.filter((x) => x.id !== data.id),
+      ].slice(0, 30)
+      localStorage.setItem(storage, JSON.stringify(next))
+      setPast(next)
+      change(data.id)
+      setBid(data)
+    } catch (e) {
+      fail(e instanceof TypeError ? '无法读取文件或连接服务，请确认文件编码为 UTF-8 后重试。' : e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function action(kind) {
+    setBusy(true)
+    fail('')
+    try {
+      const result = await request({ action: kind, id, version: bid.version })
+      if (kind === 'retry') {
+        setBid(result)
+        return
+      }
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(result)
+      a.download = bid.filename.slice(0, -3) + '-投标初稿-V' + bid.version + '.docx'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const current = steps.indexOf(bid?.stage)
+  return (
+    <div className="customer">
+      <div className="customer-top">
+        <Brand />
+        <div className="flex">
+          {id && (
+            <button className="plain" disabled={busy} onClick={() => change(null)}>
+              <Plus />
+              新任务
+            </button>
+          )}
+          <button className="plain" title="客户凭证" aria-label="客户凭证" onClick={() => setModal('key')}>
+            <KeyRound />
+          </button>
+          <button onClick={() => setModal('history')}>
+            <History />
+            历史任务
+          </button>
+        </div>
+      </div>
+      <div className={'conversation ' + (id ? 'hasjob' : '')}>
+        {!id ? (
+          <>
+            <Art />
+            <h1>上传招标文件，生成投标初稿</h1>
+            <p className="intro">自动梳理招标要求、编排目录并逐章撰写，复核后交付可编辑的 Word 文档。</p>
+            <div
+              className={'dropbox ' + (drag ? 'hover' : '')}
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDrag(true)
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                upload(e.dataTransfer.files[0])
+              }}
+              onClick={() => ref.current.click()}
+            >
+              <div className="drop-inner">
+                <span className="cloud">
+                  <CloudUpload />
+                </span>
+                <div>
+                  <strong>将招标文件拖到这里</strong>
+                  <small>支持单个 Markdown（.md）文件，最多 100 万字符</small>
+                </div>
+                <input
+                  ref={ref}
+                  type="file"
+                  onClick={(e) => e.stopPropagation()}
+                  hidden
+                  accept=".md"
+                  disabled={busy}
+                  onChange={(e) => {
+                    upload(e.target.files[0])
+                    e.target.value = ''
+                  }}
+                />
+                <button className="primary" disabled={busy}>
+                  {busy ? <Spinner /> : <Plus />}
+                  {busy ? '上传中' : '选择文件'}
+                </button>
+              </div>
+            </div>
+            <button
+              disabled={busy}
+              className="text sample"
+              onClick={() => upload(new File([example], '图书馆运维示例.md', { type: 'text/markdown' }))}
+            >
+              <FileText />
+              使用示例生成初稿
+              <ArrowUpRight />
+            </button>
+            <div className="customer-note">
+              <LockKeyhole size={14} />
+              上传后自动开始处理。模型模式会将必要材料发送至配置的网关。
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="client-file">
+              <FileText />
+              {bid?.filename || '正在读取任务'}
+            </div>
+            <div className="assistant-bubble">
+              <img src="/mark.svg" width="32" height="32" />
+              <div className="answer">
+                <h3>
+                  {!bid
+                    ? '正在恢复进度'
+                    : complete
+                      ? '投标文件初稿已生成'
+                      : halt
+                        ? '本次生成尚未完成'
+                        : names[current] || '正在处理'}
+                </h3>
+                <small>任务编号　{id}</small>
+                {bid?.offline && <p className="amber">离线演示，仅供流程验证</p>}
+                {bid && (
+                  <div className="progress-steps">
+                    {names.slice(1).map((label, i) => (
+                      <div
+                        key={label}
+                        className={
+                          complete || i + 1 < current ? 'step-done' : i + 1 === current ? 'step-live' : ''
+                        }
+                      >
+                        <span>
+                          {complete || i + 1 < current ? (
+                            <Check size={13} />
+                          ) : i + 1 === current && !halt ? (
+                            <Spinner />
+                          ) : (
+                            i + 1
+                          )}
+                        </span>
+                        {label}
+                        {i === 3 && bid.total > 0 ? ' ' + bid.completed + '/' + bid.total : ''}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {complete ? (
+                  <>
+                    <div className="attachment">
+                      <FileCheck2 />
+                      <div>
+                        <b>投标文件初稿 V{bid.version}</b>
+                        <small>Word 文档　可编辑</small>
+                      </div>
+                      <button className="primary" disabled={busy} onClick={() => action('download')}>
+                        <Download />
+                        下载初稿
+                      </button>
+                    </div>
+                    <h4>递交前请核实以下事项</h4>
+                    {bid.pending.map((s) => (
+                      <p key={s}>· {s}</p>
+                    ))}
+                    <p className="muted">请核对原件、报价和签章要求。本文件为初稿，不可直接递交。</p>
+                  </>
+                ) : halt ? (
+                  <>
+                    <p>{bid.error}</p>
+                    {bid.status === 'failed' && (
+                      <button onClick={() => action('retry')} disabled={busy}>
+                        <RotateCw />
+                        从断点重试
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <p className="muted">可离开此页面，稍后在历史任务中查看结果。</p>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+        {error && (
+          <p className="customer-error">
+            <AlertCircle size={16} />
+            {error}
+          </p>
+        )}
+      </div>
+      <div className="customer-foot">标研工坊　智能编标助手</div>
+      {modal === 'history' && (
+        <Modal title="历史任务" close={() => setModal('')}>
+          <div className="stack smallgap">
+            {!past.length && <p className="muted">当前浏览器还没有生成记录。</p>}
+            {past.map((x) => (
+              <button className="between" key={x.id} onClick={() => change(x.id)}>
+                {x.filename}
+                <small>{fmt(x.time)}</small>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {modal === 'key' && (
+        <Modal title="客户访问凭证" close={() => setModal('')}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              sessionStorage.setItem('client-key', e.currentTarget.elements.token.value.trim())
+              localStorage.removeItem(storage)
+              localStorage.removeItem('bid-submit')
+              setPast([])
+              change(null)
+            }}
+          >
+            <label>
+              本机演示可留空，凭证仅在本次浏览器会话使用。
+              <input type="password" name="token" autoComplete="off" />
+            </label>
+            <button className="primary">应用</button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}
+export function Login() {
+  const [error, setError] = useState('')
+  return (
+    <div className="customer login">
+      <form
+        className="card padded stack"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const key = e.currentTarget.elements.key.value.trim()
+          const res = await fetch('/admin/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key }),
+          })
+          if (res.ok) location.reload()
+          else setError('密钥无效，请核对后重试')
+        }}
+      >
+        <Brand />
+        <h1>研发管理后台</h1>
+        <label>
+          管理员密钥
+          <input name="key" type="password" required autoFocus placeholder="请输入本机管理员密钥" />
+        </label>
+        <small>默认密钥保存在项目的 .local/admin.key 文件中。自定义部署请使用管理员配置的密钥。</small>
+        {error && <p className="amber">{error}</p>}
+        <button className="primary">
+          进入工作空间
+          <ArrowRight />
+        </button>
+        <a href="/" className="brand">
+          返回客户入口
+        </a>
+      </form>
+    </div>
+  )
+}
