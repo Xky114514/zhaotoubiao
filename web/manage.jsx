@@ -14,7 +14,7 @@ import {
   Spinner,
   config,
 } from './common'
-function Settings({ s, save }) {
+function Settings({ s, save, meta }) {
   const [policy, set] = useState(s.policy),
     [model, name] = useState(s.release.configs.analyze.model)
   const rate = policy.rates[model] || { currency: 'CNY' }
@@ -26,7 +26,10 @@ function Settings({ s, save }) {
       <h1>系统设置</h1>
       <div className="columns">
         <section className="card padded stack">
-          <h3>客户任务限制</h3>
+          <h3>{meta.hosted ? '云端新项目限制' : '客户任务限制'}</h3>
+          {meta.hosted && (
+            <small>云端分段执行，每次处理一个章节。并发和自动修正轮数仅适用于客户任务队列。</small>
+          )}
           {Object.entries({
             parallel: '并发章节',
             rounds: '每次评审最多修正轮数',
@@ -100,7 +103,7 @@ function Settings({ s, save }) {
         </section>
       </div>
       <div className="end">
-        <button className="primary" onClick={() => save('settings', policy, '已保存，后续任务生效')}>
+        <button className="primary" onClick={() => save('settings', policy, '已保存，新建项目生效')}>
           保存设置
         </button>
       </div>

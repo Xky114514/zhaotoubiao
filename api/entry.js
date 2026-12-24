@@ -1,12 +1,13 @@
+import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { overview, render } from '../core/bids.js'
+import { policy, activeRelease, newRelease, activate, render } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
 import { scrub } from '../core/ledger.js'
 import { replayCall } from '../core/agents.js'
 import { get as readBlob, put as saveBlob } from '@vercel/blob'
 import { gzipSync, gunzipSync } from 'node:zlib'
-import { scoped, put, get, message } from '../core/store.js'
+import { scoped, related, put, get, message } from '../core/store.js'
 import { check, split } from '../core/source.js'
 import { prompts, modelDefault, availability } from '../core/model.js'
 import { flush, langfuseStatus } from '../core/langfuse.js'
@@ -20,7 +21,7 @@ import {
   standalone,
   exportDraft,
 } from '../core/workflow.js'
-import { seed, datasets, evaluate, candidate, publish } from '../core/eval.js'
+import { seed, reports, datasets, evaluate, candidate, publish } from '../core/eval.js'
 
 const production = process.env.VERCEL_ENV === 'production'
 const key = production ? 'bid-studio/production-v1.json.gz' : 'bid-studio/preview-v1.json.gz'
@@ -73,7 +74,17 @@ export async function route(method, url, b = {}) {
   if (method === 'GET') {
     switch (type) {
       case 'overview':
-        return { rows: overview(), usage: {} }
+        return summary()
+      case 'release': {
+        const { id, name } = activeRelease()
+        return { id, name }
+      }
+      case 'settings':
+        return settings('admin')
+      case 'issues':
+        return issues()
+      case 'runs':
+        return related('call', 'run', id)
       case 'meta':
         return {
           prompts,
@@ -100,15 +111,30 @@ export async function route(method, url, b = {}) {
       case 'tasks':
         return get('task', id)
       case 'evaluations':
-        return get('report', id)
+        return id ? get('report', id) : reports()
     }
   }
   if (method === 'POST') {
+    if (type === 'settings') return saveSettings(b)
+    if (type === 'releases') return newRelease(b)
+    if (type === 'activate') return activate(b)
+    if (type === 'probe') return probe(b)
+    if (type === 'issues' && id) return updateIssue(b, { id })
     if (type === 'calls' && op === 'replay')
       return put('task', { status: 'done', resultId: (await replayCall(id, b.config)).id })
     if (type === 'split') return split(b.markdown)
-    if (type === 'projects' && !id)
-      return createProject({ name: b.name, markdown: b.markdown, config: b.config })
+    if (type === 'projects' && !id) {
+      const release = b.release ? activeRelease() : null
+      if (release) check(release.id === b.release, '发布版本已变化，请重新打开新建项目')
+      return createProject({
+        name: b.name,
+        markdown: b.markdown,
+        config: release?.configs.analyze ?? b.config,
+        release: release?.id,
+        configs: release?.configs,
+        policy: policy(),
+      })
+    }
     if (type === 'projects' && op === 'restore') return restore(id, b.version)
     if (type === 'projects' && op === 'run') return advance({ project: id, kind: 'workflow' }, b)
     if (type === 'tasks' && op === 'advance') {
@@ -156,6 +182,8 @@ export default async function handler(req, res) {
     const result = await scoped(docs, async () => {
       if (!stored) await initialize()
       const value = await route(req.method, resource, req.body)
+      if (req.method === 'POST')
+        put('audit', { who: 'admin', action: 'POST', allowed: true, target: '/api/' + resource }, true)
       if (req.method === 'POST' || !stored) {
         const payload = gzipSync(JSON.stringify(docs))
         await saveBlob(key, payload, {

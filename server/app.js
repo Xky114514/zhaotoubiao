@@ -1,24 +1,12 @@
+import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { replayCall } from '../core/agents.js'
 import { access } from './access.js'
-import {
-  activeRelease,
-  policy,
-  policySchema,
-  overview,
-  newRelease,
-  activate,
-  render,
-  retry,
-  recover,
-} from '../core/bids.js'
+import { newRelease, activate, render, retry, recover } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
-import { within, totals, now, scrub } from '../core/ledger.js'
-import { list, put, find, related } from '../core/store.js'
+import { totals, scrub } from '../core/ledger.js'
+import { find, related } from '../core/store.js'
 import { reports } from '../core/eval.js'
-import { uid } from '../core/source.js'
-import { generate, configFor } from '../core/model.js'
-import { recordCall } from '../core/ledger.js'
 import express from 'express'
 import { fileURLToPath } from 'node:url'
 import { availability, modelDefault, prompts } from '../core/model.js'
@@ -36,7 +24,7 @@ import {
   trace,
 } from '../core/workflow.js'
 import { datasets, seed, candidate, publish, evaluate } from '../core/eval.js'
-import { get, message, startTask, live, overviewCalls } from '../core/store.js'
+import { get, message, startTask, live } from '../core/store.js'
 
 export async function app() {
   await seed()
@@ -82,66 +70,17 @@ export async function app() {
       hosted: false,
     }),
   )
-  read('/overview', () => {
-    const calls = overviewCalls()
-    return {
-      rows: overview(calls),
-      usage: Object.fromEntries(
-        ['production', 'manual', 'debug', 'eval'].map((m) => [m, totals(calls.filter((c) => c.mode === m))]),
-      ),
-    }
-  })
-  api.get('/settings', (req, res) =>
-    res.json({
-      role: req.staffRole,
-      policy: policy(),
-      release: activeRelease(),
-      releases: list('release'),
-      audit: req.staffRole === 'admin' ? list('audit').slice(0, 100) : [],
-    }),
-  )
-  post('/settings', (body) => put('settings', { ...policySchema.parse(body), id: 'policy' }))
+  read('/overview', summary)
+  api.get('/settings', (req, res) => res.json(settings(req.staffRole)))
+  post('/settings', saveSettings)
   post('/releases', newRelease)
   post('/activate', activate)
-  post('/probe', async (body) => {
-    const config = configFor('analyze', body)
-    check(config.provider !== 'offline', '请选择网关模型')
-    const data = { sections: [{ id: 'S001', raw: '设备须在两小时内送达。' }] }
-    const start = Date.now()
-    await within({ mode: 'debug', run: uid(), started: now() }, () =>
-      recordCall('analyze', '连接测试', config, data, (observe) => generate(config, data, 700, observe)),
-    )
-    return { ms: Date.now() - start }
-  })
+  post('/probe', probe)
   read('/evaluations', reports)
   post('/calls/:id/replay', ({ config }, { id }) => startTask('debug', () => replayCall(id, config)))
   read('/runs/:id', ({ id }) => related('call', 'run', id))
-  read('/issues', () =>
-    list('version').flatMap((v) =>
-      (v.output.issues || []).map((i, k) => {
-        const id = v.id + '-' + k
-        return {
-          ...i,
-          id,
-          version: v.id,
-          project: v.project,
-          stage: v.stage,
-          updated: v.updated,
-          ...find('issue', id),
-        }
-      }),
-    ),
-  )
-  post('/issues/:id', ({ state, note, owner }, { id }) => {
-    check(
-      ['待处理', '修复中', '已复核'].includes(state) &&
-        typeof note === 'string' &&
-        typeof owner === 'string' &&
-        (state !== '已复核' || note.trim()),
-      '关闭问题需填写复核依据',
-    )
-    return put('issue', { id, state, note, owner })
-  })
+  read('/issues', issues)
+  post('/issues/:id', updateIssue)
   read('/projects', projects)
   post('/projects', ({ name, markdown, config }) => createProject({ name, markdown, config }))
   post('/split', ({ markdown }) => split(markdown))

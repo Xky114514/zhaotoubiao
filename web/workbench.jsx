@@ -36,8 +36,18 @@ export function Create({ meta, create, close, busy }) {
   const [name, setName] = useState(''),
     [markdown, setText] = useState(''),
     [c, setC] = useState(config(meta, { provider: meta.availability.anthropic ? 'anthropic' : 'offline' })),
+    [release, setRelease] = useState(null),
+    [useRelease, selectRelease] = useState(false),
     [file, setFile] = useState(''),
     [error, setError] = useState('')
+  useEffect(() => {
+    if (meta.hosted)
+      api('release')
+        .then((r) => {
+          if (r.id !== 'default') setRelease(r)
+        })
+        .catch((e) => setError(e.message))
+  }, [meta.hosted])
   async function upload(f) {
     if (!f) return
     if (!/\.(md|markdown)$/i.test(f.name)) {
@@ -84,13 +94,27 @@ export function Create({ meta, create, close, busy }) {
             placeholder="也可以直接粘贴 Markdown 内容"
           />
         </label>
-        <Provider c={c} change={setC} meta={meta} compact />
+        {release && (
+          <label>
+            模型配置
+            <select
+              value={useRelease ? 'published' : 'manual'}
+              onChange={(e) => selectRelease(e.target.value === 'published')}
+            >
+              <option value="manual">手动选择</option>
+              <option value="published">使用已发布版本 · {release.name}</option>
+            </select>
+          </label>
+        )}
+        {!useRelease && <Provider c={c} change={setC} meta={meta} compact />}
         <div className="end">
           <button onClick={close}>取消</button>
           <button
             className="primary"
             disabled={busy || !name.trim() || !markdown.trim()}
-            onClick={() => create({ markdown, name, config: c })}
+            onClick={() =>
+              create({ markdown, name, ...(useRelease ? { release: release.id } : { config: c }) })
+            }
           >
             创建并切分 <ArrowRight />
           </button>

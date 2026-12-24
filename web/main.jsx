@@ -186,7 +186,7 @@ function App() {
         <div className="navLabel">工作空间</div>
         <nav>
           {nav
-            .filter(([id]) => id !== 'guide' && (!meta.hosted || ['tasks', 'work', 'debug'].includes(id)))
+            .filter(([id]) => id !== 'guide')
             .map(([id, name, Icon]) => (
               <button
                 key={id}

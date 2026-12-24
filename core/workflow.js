@@ -191,6 +191,7 @@ function resetStage(p, pending) {
     {
       project: p.id,
       run: current().run,
+      runStarted: current().started,
       mode: current().mode,
       stage,
       prior,
@@ -215,8 +216,12 @@ function resetStage(p, pending) {
 export async function run(id, body = {}, slice = false) {
   if (!current().run) {
     const p = project(id),
-      runId = body.resume && p.attempt ? get('attempt', p.attempt).run || uid() : uid()
-    return within({ run: runId, project: id, mode: 'manual', started: now() }, () => run(id, body, slice))
+      prior = body.resume && p.attempt ? get('attempt', p.attempt) : null,
+      runId = prior?.run || uid()
+    return within(
+      { run: runId, project: id, mode: 'manual', policy: p.policy, started: prior?.runStarted || now() },
+      () => run(id, body, slice),
+    )
   }
   let p = begin(id, body)
   try {
