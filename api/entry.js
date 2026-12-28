@@ -93,7 +93,7 @@ export async function route(method, url, b = {}) {
           hosted: true,
           role: 'admin',
           traceSummary: true,
-          login: production,
+          login: production && process.env.BID_REQUIRE_ADMIN_LOGIN === '1',
         }
       case 'projects':
         if (op === 'trace' && sub === 'summary') return projectTrace(id)
@@ -200,7 +200,8 @@ export default async function handler(req, res) {
       (production && !publicWorkbench ? customerTenant(req.headers.authorization) : 'api:customer')
     if (customer) {
       if (req.method !== 'POST' || !tenant) return res.status(401).json({ error: '请填写有效的客户访问凭证' })
-    } else if (production && !authorize(req, res, resource)) return
+    } else if (production && process.env.BID_REQUIRE_ADMIN_LOGIN === '1' && !authorize(req, res, resource))
+      return
     if (resource === 'meta') return res.json(await route('GET', 'meta'))
     const trial = req.method === 'POST' && resource.match(/^projects\/([\w-]+)\/tender$/)?.[1]
     const result = await workspaceStep({
