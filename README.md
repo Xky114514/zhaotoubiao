@@ -1,6 +1,6 @@
 # 标研工坊 V1.0
 
-上传 Markdown 招标文件后，系统提取要求和原文证据，拟定投标目录，最后独立评审目录的完整性、顺序与引用。客户可展开目录项核对关联要求。研发后台保留版本恢复、调用追踪、调试、测评与发布。详见 [Agent 处理流程](Agent处理流程.md)。
+客户上传 Markdown 后，《采购要求》和《评分标准》分别生成后即可阅读和下载 Word、Markdown。系统保留原文定位和历史版本。两份报告就绪后，点击“生成技术标目录”后，目录模型直接编制并返回目录，不运行关联复核、目录校验或独立评审。详见 [Agent 处理流程](Agent处理流程.md)。
 
 ## 本机启动
 
@@ -13,9 +13,10 @@ npm.cmd run migrate
 npm.cmd start
 ```
 
-- [客户入口](http://127.0.0.1:4380/) 支持拖入文件、点击上传或使用图书馆模拟样本。配置模型后样本也会调用真实网关，可能产生费用。请只上传获授权资料。
+- [客户入口](http://127.0.0.1:4380/) 支持拖入文件、点击上传或试用学校食材配送示例。配置模型后样本也会调用真实网关，可能产生费用。请只上传获授权资料。
 - [研发后台](http://127.0.0.1:4380/admin) 默认密钥在首次启动后生成于 `.local/admin.key`，也可预设 `BID_ADMIN_KEY`。登录状态在服务重启或 24 小时后失效。禁止将管理员密钥作为客户凭证。
-- 默认网关由 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和 `ANTHROPIC_MODEL` 指定。模型默认 glm-5.3。未配置 Anthropic 凭据时客户默认使用离线演示。运行中模型失败不会切换为离线规则。内部项目可单独选择离线或 OpenAI 兼容模式。
+- 默认网关由 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和 `ANTHROPIC_MODEL` 指定。模型默认 glm-5.3。默认配置会依次检查 Anthropic 和 OpenAI 兼容凭据，均未配置时使用离线演示。运行中模型失败不会切换为离线规则。内部项目可单独选择离线或 OpenAI 兼容模式。
+- 可用 `ANTHROPIC_FALLBACK_TOKEN` 或 `OPENAI_FALLBACK_API_KEY` 配置备用凭据。OpenAI 未单独配置主密钥且网关同源时共用 Anthropic 凭据。配置两把不同的密钥后，单次请求超时（每次最多 135 秒，或 HTTP 408、504、524）会用另一把密钥重试一次，保持模型和输入不变，后续请求优先使用成功的密钥。超时请求仍可能计费，两次尝试分别计入调用上限。
 - 本机默认监听 127.0.0.1，端口可用 PORT 覆盖。开发时运行后端及 `npm.cmd run dev`，浏览器访问 Vite 输出的地址。Vite 代理使用后端默认端口。
 - 本分支默认使用独立的 `.local/tender-analysis.sqlite`。旧版 `.local/studio.sqlite` 保留原样，不自动迁移。若已设置进程环境变量 `BID_DB`，请指定独立数据库路径。原文及历史快照保存在本机，请限制访问并定期备份。
 
@@ -27,11 +28,24 @@ npm.cmd start
 
 | action | 参数 | 返回 |
 | --- | --- | --- |
-| submit | filename、markdown、key（8 至 160 位，可由 Idempotency-Key 请求头覆盖） | HTTP 202 和任务 id。相同租户、键及原文返回同一任务，原文变动返回 409 |
-| status | id | status、stage、completed、total、seq，完成时附带 result。进度按三个阶段计数，建议每 2 秒查询 |
-| retry | id | 仅失败任务可重试，复用原配置和有效检查点 |
+| submit | scope（网页传 document）、filename、markdown、key（8 至 160 位，可由 Idempotency-Key 请求头覆盖） | HTTP 202 和任务 id。相同租户、键及原文返回同一任务，原文变动返回 409 |
+| status | id，可选 advance | 查询状态与 packs。云端运行时每 2 秒用 advance=true 推进一步。本机由队列执行 |
+| selectPackages | id、lots | 仅用于兼容分包模式，整份分析无需调用 |
+| analysis | id、lot，可选 confirmation | reports 包含已成功的报告、原文引用。指定版本可查看历史快照和关联目录 |
+| source | id、lot、ref | 获取对应行与同包上下文。B12 表示第 12 行 |
+| revise | id、lot、revision、item、changes，或传 edits 数组批量修改，也可用 classification 调整分类 | edits 每项含 item 和 changes，整批同时生效并重新核验。如勾选同步，还需传 analysis 返回的 impact[item] 作为 shared |
+| resolve | id、lot、revision、issue、reason | 为待核项写入保留理由，阻断项不能这样放行 |
+| generateOutline | id、lot、revision | 两份报告就绪后按需启动目录生成。保留 confirm 兼容旧接口 |
+| export | id、lot、type，可选 confirmation | type 为 requirements 或 scoring。返回完整 Markdown 字符串。网页从相同的报告数据生成 Word |
+| retry | id、lot、revision | 指定 type 单独重试失败报告。识别分包失败时只传 id |
+| pause | id | 中断当前客户任务，保留已完成批次。返回 paused 为 true 后停止推进 |
+| resume | id | 继续已中断的客户任务，从未完成批次恢复 |
 
-状态包括 queued 排队、running 执行、blocked 待内部处理、failed 可重试和 done 目录评审通过。完成时 result 包含 requirements（要求和原文摘录）、nodes（目录项与要求编号）和 review（评审结论）。跨租户查询返回 404。
+网页上传和后台内部试验均按整份文件处理。提交时传 `scope: "document"`，即使文中出现多个包号也只返回一个范围“全项目”。不传 scope 的接口保留早期分包行为。
+
+客户在处理中可点“中断运行”，确认后停止后续模型请求。点击“继续运行”会复用已完成批次。服务会尝试取消本机正在等待的请求，网关可能仍计费。云端另一实例已发出的批次可能继续完成并保存，在该批次保存期间请稍后再继续。直接离开页面不会中断本机任务。
+
+新任务带 engine=4。使用 packs 中的 lot、state 和 revision 决定下一次操作。select 表示待选包，confirm 和历史 pending 均表示报告可用。available 列出可直接阅读或下载的报告，failedReports 列出可单独重试的报告。queued 和 running 表示处理中，blocked 仅用于历史评审未通过的任务，failed 表示执行中断。各包分别进入 done。出现冲突时重新读取最新版本并核对差异。其他租户查询返回 404。旧任务仍按原有 result 结构读取。
 
 下面的演示使用本机 Cookie 模式，执行时如有网关配置将产生模型调用。
 
@@ -45,11 +59,15 @@ while ($job.status -in 'queued','running') {
     Start-Sleep -Seconds 2
     $job = Invoke-RestMethod @opt -Body (@{action='status';id=$job.id} | ConvertTo-Json)
 }
-if ($job.status -eq 'done') {
-    $job.result.nodes
-    $job.result.requirements
-    $job.result.review
-} else { $job.error }
+$job.packs
+foreach ($pack in $job.packs) {
+    if ($pack.state -in 'pending','confirm','done') {
+        $draft = Invoke-RestMethod @opt -Body (@{action='analysis';id=$job.id;lot=$pack.lot} | ConvertTo-Json)
+        $draft.draft.requirements
+        $draft.draft.factors
+        $draft.draft.issues
+    }
+}
 ```
 
 ## 任务链路
@@ -72,16 +90,18 @@ if ($job.status -eq 'done') {
 
 1. 从任务中心进入任务详情。执行树按运行批次展开 Agent 和具体调用。时间线按实际时刻排列，流程图显示主要依赖、退回与汇合。选中节点后在右侧查看结果、输入输出和关联记录。历史请求只有已采集时才能查看。
 2. 在证据关联中按原文章节核对要求和目录项。点击“查看目录生成记录”可定位对应执行步骤。选择调用后可重放输入，也可载入整个步骤调试。
-3. 在分析工作台按评审意见重新运行招标分析或目录生成。客户任务通过评审后，可在详情页点击“同步评审结果”。在此之前，客户仍可查看上一次通过的版本。
+3. 客户任务在分析工作台只读。需模拟报告生成和目录编制时，在后台新建内部试验。每个角色的原始输入可以从调用详情载入调试。
 4. 在问题库记录责任人和复核证据。转为样本后核对参考答案，确认授权和脱敏后再冻结。系统不会自动替原文匿名化。禁止直接把用户敏感数据作为测试样本。
-5. 在模型与 Prompt 页面保存候选版本，用至少两份固定样本进行端到端测评。每份样本都需完成三步、通过目录评审且追踪齐全，方可发布。配置切换只影响新任务。
-6. 客户任务按受理顺序逐个执行。默认每个任务最多 200 次调用、60 分钟。网关临时失败最多重试 2 次，目录评审最多自动修正 2 轮。问题重复出现或超限时转内部处理。
+5. 在模型与 Prompt 页面保存候选版本，用至少两份固定样本进行端到端测评。新版候选要求同版报告，覆盖分包证据、报告快照与目录一致性。每份样本都需生成目录且追踪齐全。配置切换只影响新任务。
+6. 客户任务按受理顺序逐个执行。默认每个任务最多 200 次调用、60 分钟。等待目录生成指令的时间不计入执行时限。可重试的网关错误最多重试 2 次，连接中断或超时结果未知时先核对网关记录。
 
 费用按唯一调用编号计算。网关给出费用时优先使用，否则按当时模型每百万 Token 的单价估算，缓存读取和写入分开计价。用量或价格缺失时记录未知。不同币种分列。调用耗时累计包含并发重叠，任务耗时按起止时间计算。生产、手动试验、调试、测评在概览中独立统计。
 
 内部员工属于同一受信任的工作区，可通过 BID_STAFF 配置 reviewer、engineer、tester 到独立凭证的 JSON 映射。所有内部用户均可查看本工作区材料和问题，需提前获得授权。reviewer 可登记复核，engineer 还可试跑和建立候选，tester 还可建立样本并发起实验。正式重跑、设置及发布由管理员操作。实际操作权限以服务端校验为准。客户凭证无管理权限。CLI 由受信任的本机管理员直接操作数据库。
 
 ## 独立运行
+
+旧版 CLI 的三阶段项目用于独立调试。新版客户流程通过上文的客户接口或网页运行。npm run demo 在内存数据库模拟客户点击生成技术标目录。
 
 `node cli.js help` 查看参数。命令默认输出 JSON，`--out` 写入指定文件。下例从项目根目录执行，目录、评审意见、输入输出都保留在本机 SQLite。不同运行端的存储独立。
 
@@ -146,7 +166,7 @@ node cli.js eval outline --datasets demo-campus,demo-maintenance --provider anth
 | GET /api/projects/:id/trace/nodes/:node | 当前项目内单个节点的输入、输出及已记录的调用详情 |
 | GET /api/projects/:id/trace/coverage | 业务核对结果 |
 | POST /api/calls/:id/replay | 按历史调用实际输入进行单次试跑 |
-| POST /api/projects/:id/retry | 管理员恢复客户任务、重启修订或同步新评审结果 |
+| POST /api/projects/:id/retry | 仅适用于旧任务。新版使用客户侧按包重试 |
 | GET /api/issues 或 POST /api/issues/:id | 登记复核依据与责任人 |
 | GET 或 POST /api/settings | 查看配置、审计或保存限额及价格 |
 | POST /api/releases 或 /api/activate | 建立候选或切换版本 |
@@ -156,4 +176,4 @@ node cli.js eval outline --datasets demo-campus,demo-maintenance --provider anth
 
 首期运行在单机 Node 服务，SQLite 使用 WAL。进程停止后重新运行 npm start，队列从已提交的检查点恢复。被中断且未确认的外部请求可能已产生费用。管理员应核对异常记录。升级前停止写入并备份完整 .local 目录，包含数据库、WAL 和本机密钥。回滚代码时先停止服务，恢复对应备份和依赖并重新构建。跨机器部署需重新配置环境变量和访问凭证。
 
-Vercel 根路径提供客户上传，`/admin` 提供任务中心、分析工作台与 Agent 调试。云端客户请求须携带 Bearer 凭证，服务端环境变量 `BID_CUSTOMER_SHA256` 保存凭证的 SHA-256 小写十六进制摘要。云端轮询时在 status 请求中传 `advance: true` 推进一个检查点。页面关闭后可从历史任务恢复。在项目环境变量配置独立的 BID_ADMIN_KEY 和私有 Blob 存储，使用管理员密钥登录。预览环境须开启 Vercel 访问保护。两者使用独立的 `tender-analysis/` 存储路径，不同步本地 SQLite 数据，不运行本机客户队列。正式多团队部署仍需独立鉴权、细粒度资料授权、保留和删除策略、容量压测及持续运行的服务进程。
+Vercel 根路径提供客户上传，`/admin` 提供任务中心、分析工作台与 Agent 调试。受 Vercel 访问保护的预览环境共用测试工作区，客户页和后台均免填应用凭证。生产环境客户请求须携带 Bearer 凭证，服务端环境变量 `BID_CUSTOMER_SHA256` 保存凭证的 SHA-256 小写十六进制摘要。云端轮询时在 status 请求中传 `advance: true` 推进一个检查点。页面关闭后可从历史任务恢复。在项目环境变量配置独立的 BID_ADMIN_KEY 和私有 Blob 存储，使用管理员密钥登录。预览环境须开启 Vercel 访问保护。两者使用独立的 `tender-analysis/` 存储路径，不同步本地 SQLite 数据，不运行本机客户队列。正式多团队部署仍需独立鉴权、细粒度资料授权、保留和删除策略、容量压测及持续运行的服务进程。

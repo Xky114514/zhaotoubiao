@@ -41,6 +41,9 @@ export const issues = () =>
       const id = v.id + '-' + k
       return {
         ...i,
+        lot: v.lot,
+        source: i.source || i.refs?.join('、'),
+        target: i.target || v.stage,
         id,
         version: v.id,
         project: v.project,

@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 export default defineConfig({
-  define: { 'import.meta.env.VITE_PREVIEW': JSON.stringify(process.env.VERCEL ? '1' : '0') },
+  define: {
+    'import.meta.env.VITE_PREVIEW_NO_LOGIN': JSON.stringify(process.env.VERCEL_ENV === 'preview'),
+    'import.meta.env.VITE_PREVIEW': JSON.stringify(process.env.VERCEL ? '1' : '0'),
+  },
   plugins: [react()],
   server: {
     proxy: {

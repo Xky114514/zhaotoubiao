@@ -1,53 +1,103 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Plus,
   PanelsTopLeft,
   Boxes,
-  BookOpen,
+  HelpCircle,
   FlaskConical,
-  FileText,
   ChevronRight,
   PanelLeft,
   Monitor,
   X,
-  SquareTerminal,
+  Search,
+  ExternalLink,
+  ListFilter,
+  Database,
+  Settings,
+  Layers,
+  AlertTriangle,
+  LogOut,
+  CheckCircle2,
 } from 'lucide-react'
 import { api, poll, Version, Spinner } from './common'
 import { Create, Bench } from './workbench'
-import { Debug, Guide } from './lab'
+import { Debug, Guide, GuideModal } from './lab'
 import './style.css'
 import { Customer, Login } from './customer'
 import { Studio } from './studio'
-import { ListFilter, Database, Settings, Layers, AlertTriangle, LogOut } from 'lucide-react'
 import './studio.css'
 
-const nav = [
-  ['tasks', '任务中心', ListFilter],
-  ['work', '分析工作台', PanelsTopLeft],
-  ['debug', 'Agent 调试', Boxes],
-  ['config', '模型与 Prompt', Layers],
-  ['datasets', '数据集管理', Database],
-  ['eval', '测评中心', FlaskConical],
-  ['issues', '问题库', AlertTriangle],
-  ['settings', '系统设置', Settings],
-  ['guide', '接入说明', SquareTerminal],
+const navGroups = [
+  {
+    label: '运营监控',
+    items: [
+      ['tasks', '任务中心', ListFilter],
+      ['work', '分析工作台', PanelsTopLeft],
+    ],
+  },
+  {
+    label: '研发调优',
+    items: [
+      ['config', '模型与 Prompt', Layers],
+      ['debug', 'Agent 调试', Boxes],
+    ],
+  },
+  {
+    label: '质量闭环',
+    items: [
+      ['datasets', '数据集管理', Database],
+      ['eval', '测评中心', FlaskConical],
+      ['issues', '问题库', AlertTriangle],
+    ],
+  },
+  {
+    label: '系统治理',
+    items: [['settings', '系统设置', Settings]],
+  },
 ]
+const navItems = navGroups.flatMap((g) => g.items.map(([id, name, Icon]) => ({ id, name, Icon, group: g.label })))
+
 function App() {
   const [page, setPage] = useState('tasks'),
-    [query, setQuery] = useState({ text: '', state: '' }),
+    [query, setQuery] = useState({ text: '', state: '', source: '', day: '', cost: '' }),
     [meta, setMeta] = useState(null),
     [projects, list] = useState([]),
     [p, setP] = useState(null),
-    [error, alert] = useState(''),
+    [toast, setToast] = useState(null),
+    [fatal, setFatal] = useState(''),
     [busy, setBusy] = useState(false),
     [creating, create] = useState(false),
     [ver, setV] = useState(null),
     [debug, setD] = useState(null),
+    [navCtx, setNavCtx] = useState({}),
+    [showGuide, setShowGuide] = useState(false),
+    [projFilter, setProjFilter] = useState(''),
     [menu, toggle] = useState(false),
     [collapsed, collapse] = useState(false),
     [showNav, setNav] = useState(false)
+  const toastTimer = useRef(null)
+
+  const notify = (text, type = 'ok') => {
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+    if (!text) {
+      setToast(null)
+      return
+    }
+    setToast({ text, type })
+    toastTimer.current = setTimeout(() => setToast(null), type === 'err' ? 6000 : 3200)
+  }
+  const alert = (text) => {
+    if (text === '请登录管理后台') {
+      setFatal(text)
+      return
+    }
+    notify(text, 'err')
+  }
+
   const navPage = page === 'detail' ? 'tasks' : page
+  const currentNav = navItems.find((n) => n.id === navPage) || { group: '工作空间', name: '任务中心' }
+
   const select = async (id) => {
     const item = await api('projects/' + id)
     setP(item)
@@ -55,37 +105,42 @@ function App() {
     return item
   }
   async function refresh(id) {
-    const projects = await api('projects')
-    list(projects)
+    const rows = await api('projects')
+    list(rows)
     const key =
-      projects.find((pr) => pr.id === (id || localStorage.getItem('bid-project')))?.id || projects[0]?.id
+      rows.find((pr) => pr.id === (id || localStorage.getItem('bid-project')))?.id || rows[0]?.id
     if (key) return select(key)
   }
   useEffect(() => {
     Promise.all([
-      api('meta').then(async (meta) => {
-        if (!meta.hosted && !meta.role) meta.role = (await api('settings')).role
-        setMeta(meta)
+      api('meta').then(async (m) => {
+        if (!m.hosted && !m.role) m.role = (await api('settings')).role
+        setMeta({ ...m, prompts: { ...m.prompts, ...m.rolePrompts } })
       }),
       refresh(),
-    ]).catch((e) => alert(e.message))
+    ]).catch((e) => {
+      if (e.message === '请登录管理后台') setFatal(e.message)
+      else setFatal(e.message)
+    })
   }, [])
   useEffect(() => {
     if (page === 'detail' || p?.status !== 'running' || busy) return
     const t = setInterval(() => select(p.id).catch((e) => alert(e.message)), 1500)
     return () => clearInterval(t)
   }, [p?.id, p?.status, busy, page])
-  function navigate(id) {
+
+  function navigate(id, ctx = {}) {
+    setNavCtx(ctx)
     setPage(id)
     window.scrollTo(0, 0)
     toggle(false)
-    alert('')
-    if (id === 'debug') setD(null)
+    if (id === 'debug' && !ctx.keepDebug) setD(null)
   }
+  const goTo = (id, ctx = {}) => navigate(id, ctx)
+
   async function act(fn) {
     if (busy) return
     setBusy(true)
-    alert('')
     try {
       await fn()
     } catch (e) {
@@ -108,47 +163,68 @@ function App() {
     })
   }
   function restore(v) {
-    if (!window.confirm('将当前项目恢复至该版本。后续版本仍保留在运行记录中。')) return
     act(async () => {
       await api('projects/' + v.project + '/restore', { version: v.id })
       await refresh(v.project)
       setV(null)
+      notify('已恢复至所选版本')
       navigate('work')
     })
   }
   function rerun(v) {
-    navigate('debug')
+    if (v.config?.engine === 4 && v.project && v.stage === 'analyze') {
+      navigate('detail')
+      setV(null)
+      notify('请在执行链路中选择 A2 / A3 / 目录生成节点进行单步重放', 'err')
+      return
+    }
     setD(v)
     setV(null)
+    navigate('debug', { keepDebug: true })
   }
   const changeProject = (id) =>
     act(async () => {
       await select(id)
-      navigate('work')
+      toggle(false)
+      if (['tasks', 'detail'].includes(page)) navigate('work')
+      else notify('已切换当前项目上下文')
     })
+
+  const filteredProjects = projects.filter(
+    (pr) => !projFilter.trim() || pr.name.toLowerCase().includes(projFilter.trim().toLowerCase()),
+  )
+
   const props = {
     p,
+    projects,
     meta,
     act,
     busy,
     navigate,
+    goTo,
+    navCtx,
+    clearNavCtx: () => setNavCtx({}),
+    notify,
     openVersion,
+    openCreate: () => create(true),
     start,
     query,
     setQuery,
     rerun,
     refresh,
-    go: (id, page = 'detail') =>
+    select: (id) => act(() => select(id)),
+    go: (id, targetPage = 'detail', ctx = {}) =>
       act(async () => {
         await select(id)
-        navigate(page)
+        navigate(targetPage, ctx)
       }),
   }
-  if (error === '请登录管理后台') return <Login />
+
+  if (fatal === '请登录管理后台') return <Login />
   if (!p || !meta)
     return (
       <div className="splash">
-        {error || (
+        {fatal || (
           <>
             <Spinner /> 正在载入工作区
           </>
@@ -167,7 +243,7 @@ function App() {
       {menu && <div className="shade" onClick={() => toggle(false)} />}
       <aside>
         <div className="logo">
-          <img width="35" height="35" src="/mark.svg" />
+          <img width="32" height="32" src="/mark.svg" alt="" />
           <div>
             标研工坊<small>BID STUDIO</small>
           </div>
@@ -180,29 +256,47 @@ function App() {
             toggle(false)
           }}
         >
-          <Plus />
-          新建项目
+          <Plus size={16} />
+          新建试验项目
         </button>
-        <div className="navLabel">工作空间</div>
-        <nav>
-          {nav
-            .filter(([id]) => id !== 'guide')
-            .map(([id, name, Icon]) => (
-              <button
-                key={id}
-                disabled={busy}
-                className={navPage === id ? 'on' : ''}
-                onClick={() => navigate(id)}
-              >
-                <Icon />
-                {name}
-              </button>
-            ))}
-        </nav>
+
+        {navGroups.map((group) => (
+          <div className="nav-group" key={group.label}>
+            <div className="navLabel">{group.label}</div>
+            <nav>
+              {group.items.map(([id, name, Icon]) => (
+                <button
+                  key={id}
+                  disabled={busy}
+                  className={navPage === id ? 'on' : ''}
+                  onClick={() => navigate(id)}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
+            </nav>
+          </div>
+        ))}
+
         <div className="divider" />
-        <div className="navLabel">最近项目</div>
+        <div className="proj-head">
+          <div className="navLabel">项目目录</div>
+          <small>{projects.length}</small>
+        </div>
+        {projects.length > 4 && (
+          <div className="proj-search">
+            <Search size={13} />
+            <input
+              aria-label="筛选项目"
+              placeholder="筛选项目..."
+              value={projFilter}
+              onChange={(e) => setProjFilter(e.target.value)}
+            />
+          </div>
+        )}
         <div className="recent">
-          {projects.map((pr) => (
+          {filteredProjects.map((pr) => (
             <button
               title={pr.name}
               key={pr.id}
@@ -210,15 +304,13 @@ function App() {
               onClick={() => changeProject(pr.id)}
               disabled={busy}
             >
-              <FileText />
+              <span className={'pdot ' + (pr.status || '')} />
               <span>{pr.name}</span>
             </button>
           ))}
+          {!filteredProjects.length && <small style={{ padding: '6px 10px' }}>无匹配项目</small>}
         </div>
         <footer>
-          <button disabled={busy} onClick={() => navigate('guide')}>
-            <SquareTerminal /> 接入说明
-          </button>
           <div className="local">
             <span>
               <Monitor />
@@ -247,24 +339,40 @@ function App() {
               <PanelLeft />
             </button>
             <span className="vbar" />
-            <span className="crumb">工作空间</span>
+            <span className="crumb">{currentNav.group}</span>
             <ChevronRight size={14} />
-            <b>{nav.find((n) => n[0] === navPage)[1]}</b>
+            <b>{currentNav.name}</b>
+            {['work', 'detail'].includes(page) && p?.name && (
+              <>
+                <ChevronRight size={14} />
+                <span className="crumb" title={p.name}>
+                  {p.name.length > 22 ? p.name.slice(0, 22) + '…' : p.name}
+                </span>
+              </>
+            )}
           </div>
           <div className="flex">
             <span className="gateway">
               <i />
-              {meta.availability.anthropic || meta.availability.openai ? '网关已配置' : '离线模式'}
+              {meta.availability.anthropic || meta.availability.openai ? '网关已就绪' : '离线模式'}
             </span>
             <span className="vbar" />
-            <button className="plain" disabled={busy} onClick={() => navigate('guide')}>
-              <BookOpen />
-              使用指南
+            <a className="button mini" target="_blank" rel="noreferrer" href="/">
+              客户入口 <ExternalLink size={13} />
+            </a>
+            <button
+              className="icon"
+              title="使用指南与接入说明"
+              aria-label="使用指南"
+              onClick={() => setShowGuide(true)}
+            >
+              <HelpCircle />
             </button>
-            {(!meta.hosted || meta.login) && (
+            {(meta.hosted ? meta.login : import.meta.env.VITE_LOCAL_NO_LOGIN !== '1') && (
               <button
                 className="icon"
                 title="退出登录"
+                aria-label="退出登录"
                 onClick={async () => {
                   await fetch(meta.hosted ? '/api/session' : '/admin/session', {
                     method: 'POST',
@@ -301,16 +409,19 @@ function App() {
               const pr = await api('projects', body)
               await refresh(pr.id)
               create(false)
+              notify('已创建试验项目，正在分析')
               navigate('work')
             })
           }
         />
       )}
+      {showGuide && <GuideModal close={() => setShowGuide(false)} />}
       {ver && <Version v={ver} rerun={rerun} restore={restore} close={() => setV(null)} />}
-      {error && (
-        <div className="toast">
-          <span>{error}</span>
-          <button aria-label="关闭提示" onClick={() => alert('')} className="icon">
+      {toast && (
+        <div className={'toast ' + (toast.type || 'ok')} role="status">
+          {toast.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+          <span>{toast.text}</span>
+          <button aria-label="关闭提示" onClick={() => setToast(null)} className="icon">
             <X />
           </button>
         </div>

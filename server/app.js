@@ -1,3 +1,6 @@
+import { adminTender } from '../core/cloud-customer.js'
+import { createTrial, wake as wakeTrial, activeRelease as published } from '../core/bids.js'
+import { rolePrompts, roleNames, roleIds } from '../core/roles.js'
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { replayCall } from '../core/agents.js'
 import { access } from './access.js'
@@ -33,7 +36,17 @@ export async function app() {
     const host = req.headers.host || ''
     if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host))
       return res.status(403).json({ error: '只允许本机访问' })
-    if (req.headers.origin && req.headers.origin !== 'http://' + host)
+    const origin = req.headers.origin
+    const localWorkbench =
+      req.path === '/v1/bids' && origin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+    if (localWorkbench) {
+      res.set('Vary', 'Origin')
+      res.set('Access-Control-Allow-Origin', origin)
+      res.set('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key')
+      res.set('Access-Control-Max-Age', '600')
+      if (req.method === 'OPTIONS') return res.status(204).end()
+    } else if (origin && origin !== 'http://' + host)
       return res.status(403).json({ error: '不允许跨站调用' })
     if (req.method === 'POST' && !req.is('application/json'))
       return res.status(415).json({ error: '需要 JSON 请求' })
@@ -65,6 +78,8 @@ export async function app() {
       availability,
       modelDefault,
       prompts,
+      rolePrompts,
+      roleNames,
       local: true,
       hosted: false,
     }),
@@ -81,7 +96,16 @@ export async function app() {
   read('/issues', issues)
   post('/issues/:id', updateIssue)
   read('/projects', projects)
-  post('/projects', ({ name, markdown, config }) => createProject({ name, markdown, config }))
+  read('/release', () => {
+    const { id, name } = published()
+    return { id, name }
+  })
+  post('/projects', (body) =>
+    body.engine === 4
+      ? createTrial(body)
+      : createProject({ name: body.name, markdown: body.markdown, config: body.config }),
+  )
+  post('/projects/:id/tender', async (body, { id }) => (await adminTender(id, body, wakeTrial)).value)
   post('/split', ({ markdown }) => split(markdown))
   read('/projects/:id', ({ id }) => view(id))
   read('/projects/:id/trace/summary', ({ id }) => projectTrace(id))
@@ -113,7 +137,7 @@ export async function app() {
   read('/versions', () => history())
   read('/versions/:id', ({ id }) => get('version', id))
   post('/agents/:stage', ({ input, config, feedback }, { stage }) => {
-    check(ids.includes(stage), '无效的 Agent')
+    check([...ids, ...roleIds].includes(stage), '无效的 Agent')
     return startTask('agent', () => standalone(stage, input, config, feedback))
   })
   read('/datasets', datasets)

@@ -31,7 +31,7 @@ migrate()
 const traceColumns = {
   version: "json_remove(data,'$.input','$.config','$.calls')",
   attempt: "json_remove(data,'$.cache','$.pending.config')",
-  call: "json_remove(data,'$.rawResponse','$.request','$.system','$.template','$.prompt','$.input.sections','$.input.requirements')",
+  call: "json_remove(data,'$.rawResponse','$.request','$.system','$.template','$.prompt','$.input.sections','$.input.requirements','$.input.blocks','$.input.factors','$.input.evidence','$.input.neighbors')",
 }
 export function related(kind, key, id, { compact = false, detail = null } = {}) {
   check(['project', 'run'].includes(key), '无效的关联字段')

@@ -1,3 +1,4 @@
+import { TenderDesk } from './tender-desk'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ArrowUpRight,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react'
 import { Modal, Spinner, fmt, stages } from './common'
 import './customer.css'
-import example from '../samples/maintenance.md?raw'
+import example from '../samples/delivery.md?raw'
 function Brand() {
   return (
     <div className="customer-brand">
@@ -103,11 +104,12 @@ function Art() {
   )
 }
 const hosted = import.meta.env.VITE_PREVIEW === '1'
+const noLogin = hosted ? import.meta.env.VITE_PREVIEW_NO_LOGIN : import.meta.env.VITE_LOCAL_NO_LOGIN === '1'
 const storage = 'tender-analysis-v1'
 const steps = ['queued', ...stages]
 const names = ['正在排队', '读标分析', '拟定目录', '审核目录']
 async function request(data) {
-  const token = sessionStorage.getItem('client-key')
+  const token = !noLogin && sessionStorage.getItem('client-key')
   const r = await fetch('/v1/bids', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
@@ -152,18 +154,24 @@ export function AnalysisResult({ result }) {
   )
 }
 export function Customer() {
+  const linkedTask = useRef(hosted ? null : /^#task=([\da-f-]{36})$/i.exec(location.hash)?.[1])
   const [past, setPast] = useState(() => JSON.parse(localStorage.getItem(storage) || '[]'))
   const [bid, setBid] = useState(null),
-    [id, pick] = useState(localStorage.getItem('current-analysis'))
+    [id, pick] = useState(() => linkedTask.current || localStorage.getItem('current-analysis'))
   const [busy, setBusy] = useState(false),
     [error, fail] = useState(''),
     [modal, setModal] = useState(''),
     [drag, setDrag] = useState(false)
   const ref = useRef(null)
   const [credential, setCredential] = useState(() => sessionStorage.getItem('client-key'))
+  const waiting = bid?.engine === 4 && !['queued', 'running'].includes(bid.status)
   const complete = bid?.status === 'done',
     halt = ['failed', 'blocked'].includes(bid?.status)
   function change(next) {
+    if (linkedTask.current) {
+      linkedTask.current = null
+      window.history.replaceState(null, '', location.pathname + location.search)
+    }
     fail('')
     setBid(null)
     pick(next)
@@ -172,8 +180,8 @@ export function Customer() {
     setModal('')
   }
   useEffect(() => {
-    if (!id || complete || bid?.status === 'failed') return
-    if (hosted && !credential) {
+    if (!id || waiting || complete || bid?.status === 'failed') return
+    if (hosted && !noLogin && !credential) {
       setModal('key')
       return
     }
@@ -183,6 +191,17 @@ export function Customer() {
       try {
         const state = await request({ action: 'status', id, advance: hosted })
         if (active) {
+          if (linkedTask.current === state.id && state.id === id) {
+            linkedTask.current = null
+            window.history.replaceState(null, '', location.pathname + location.search)
+            localStorage.setItem('current-analysis', id)
+            const next = [
+              { id, filename: state.filename, time: Date.now() },
+              ...past.filter((x) => x.id !== id),
+            ].slice(0, 30)
+            localStorage.setItem(storage, JSON.stringify(next))
+            setPast(next)
+          }
           setBid(state)
           fail('')
         }
@@ -196,11 +215,11 @@ export function Customer() {
       active = false
       clearTimeout(timer)
     }
-  }, [id, complete, bid?.status === 'failed', credential])
+  }, [id, waiting, complete, bid?.status === 'failed', credential])
   async function upload(f) {
     setDrag(false)
     if (!f || busy) return
-    if (hosted && !credential) {
+    if (hosted && !noLogin && !credential) {
       setModal('key')
       fail('请先填写客户凭证，再选择文件上传。')
       return
@@ -216,7 +235,7 @@ export function Customer() {
       const saved = JSON.parse(localStorage.getItem('analysis-submit') || '{}')
       const key = saved.digest === digest ? saved.key : crypto.randomUUID()
       localStorage.setItem('analysis-submit', JSON.stringify({ digest, key }))
-      const data = await request({ action: 'submit', filename: f.name, markdown, key })
+      const data = await request({ action: 'submit', scope: 'document', filename: f.name, markdown, key })
       localStorage.removeItem('analysis-submit')
       const next = [
         { id: data.id, filename: f.name, time: Date.now() },
@@ -244,33 +263,55 @@ export function Customer() {
     }
   }
   const current = steps.indexOf(bid?.stage)
+  const desk = bid?.engine === 4
+  const [dirty, markDirty] = useState(false)
+  function leave(next) {
+    if (dirty && !window.confirm('离开将丢失未保存的修改，确定离开？')) return
+    markDirty(false)
+    change(next)
+  }
   return (
-    <div className="customer">
+    <div className={desk ? 'customer customer-desk' : 'customer customer-start'}>
       <div className="customer-top">
         <Brand />
-        <div className="flex">
+        {desk && (
+          <div className="customer-file">
+            <FileText size={16} />
+            <span title={bid.filename}>{bid.filename}</span>
+            {bid.offline && <em>离线演示</em>}
+          </div>
+        )}
+        <div className="flex customer-tools">
           {id && (
-            <button className="plain" disabled={busy} onClick={() => change(null)}>
+            <button className="plain" disabled={busy} onClick={() => leave(null)}>
               <Plus />
               新任务
             </button>
           )}
-          <button className="plain" title="客户凭证" aria-label="客户凭证" onClick={() => setModal('key')}>
-            <KeyRound />
-            {hosted && !id && '客户凭证'}
-          </button>
+          {!noLogin && (
+            <button
+              className="plain"
+              title="客户凭证"
+              aria-label="客户凭证"
+              disabled={dirty}
+              onClick={() => setModal('key')}
+            >
+              <KeyRound />
+              {hosted && !id && '客户凭证'}
+            </button>
+          )}
           <button onClick={() => setModal('history')}>
             <History />
             历史任务
           </button>
         </div>
       </div>
-      <div className={'conversation ' + (id ? 'hasjob' : '')}>
+      <div className={bid?.engine === 4 ? 'desk-wrap' : 'conversation ' + (id ? 'hasjob' : '')}>
         {!id ? (
           <>
             <Art />
-            <h1>上传招标文件，梳理投标要求</h1>
-            <p className="intro">提取关键要求，拟定投标目录，逐项核对原文依据和目录覆盖情况。</p>
+            <h1>上传招标文件</h1>
+            <p className="intro">查看采购要求和评分标准，按需生成技术标目录。</p>
             <div
               className={'dropbox ' + (drag ? 'hover' : '')}
               onDragOver={(e) => {
@@ -280,7 +321,8 @@ export function Customer() {
               onDragLeave={() => setDrag(false)}
               onDrop={(e) => {
                 e.preventDefault()
-                upload(e.dataTransfer.files[0])
+                if (e.dataTransfer.files.length !== 1) fail('每次仅支持一个 Markdown 文件')
+                else upload(e.dataTransfer.files[0])
               }}
               onClick={() => ref.current.click()}
             >
@@ -313,18 +355,20 @@ export function Customer() {
             <button
               disabled={busy}
               className="text sample"
-              onClick={() => upload(new File([example], '图书馆运维示例.md', { type: 'text/markdown' }))}
+              onClick={() => upload(new File([example], '学校食材配送示例.md', { type: 'text/markdown' }))}
             >
               <FileText />
-              用示例体验招标分析
+              试用示例文件
               <ArrowUpRight />
             </button>
             <div className="customer-note">
               <LockKeyhole size={14} />
-              {hosted ? '首次上传请先填写客户凭证。' : '上传后自动开始处理。'}
+              {hosted && !noLogin ? '首次上传请先填写客户凭证。' : ''}
               模型模式会将必要材料发送至配置的网关。
             </div>
           </>
+        ) : bid?.engine === 4 ? (
+          <TenderDesk onDirty={markDirty} key={id} bid={bid} request={request} update={setBid} />
         ) : (
           <>
             <div className="client-file">
@@ -398,13 +442,13 @@ export function Customer() {
           </p>
         )}
       </div>
-      <div className="customer-foot">标研工坊　招标分析助手</div>
+      {!desk && <div className="customer-foot">标研工坊　招标分析助手</div>}
       {modal === 'history' && (
         <Modal title="历史任务" close={() => setModal('')}>
           <div className="stack smallgap">
             {!past.length && <p className="muted">当前浏览器还没有分析记录。</p>}
             {past.map((x) => (
-              <button className="between" key={x.id} onClick={() => change(x.id)}>
+              <button className="between" key={x.id} onClick={() => leave(x.id)}>
                 {x.filename}
                 <small>{fmt(x.time)}</small>
               </button>
@@ -412,7 +456,7 @@ export function Customer() {
           </div>
         </Modal>
       )}
-      {modal === 'key' && (
+      {!noLogin && modal === 'key' && (
         <Modal title="客户访问凭证" close={() => setModal('')}>
           <form
             className="stack"

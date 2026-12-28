@@ -32,7 +32,7 @@ test('生产目录退回可追到修正版本和评审结果', async (t) => {
     if (!x.feedback) v.nodes.pop()
     return v
   }
-  const { id } = submit('qa', { key: 'trace-test-01', filename: '测试.md', markdown })
+  const { id } = submit('qa', { key: 'trace-test-01', filename: '测试.md', markdown }, undefined, 1)
   for (let i = 0; i < 150 && ['queued', 'running'].includes(get('bid', id).status); i++) await sleep(20)
   const data = projectTrace(id)
   assert.equal(data.status, 'done')

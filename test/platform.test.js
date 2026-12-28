@@ -49,27 +49,32 @@ test('U01 U02 U06 U12 客户只提交一次，校验身份、幂等、断线查�
   const { id } = await res.json()
   assert.equal((await (await post(input)).json()).id, id)
   assert.equal((await post({ ...input, markdown: markdown + 'x' })).status, 409)
+  const pending = await finish(id)
+  assert.equal(pending.status, 'confirm')
+  const { lot, revision } = pending.packs[0]
+  assert.equal(pending.packs[0].active.outline, undefined)
+  assert.ok((await post({ action: 'confirm', id, lot, revision })).ok)
   const job = await finish(id)
   assert.equal(job.status, 'done', job.error)
   for (const action of ['status', 'retry'])
     assert.equal((await post({ action, id }, 'user-b-test')).status, 404)
   const result = await (await post({ action: 'status', id })).json()
   assert.equal(result.status, 'done')
-  assert.equal(result.stage, 'review')
-  assert.equal(result.completed, 3)
-  assert.equal(result.total, 3)
-  assert.ok(result.result.review.passed)
+  const detailResult = await (await post({ action: 'analysis', id, lot })).json()
+  assert.equal(detailResult.review, null)
+  assert.equal(result.stage, 'outline')
+  assert.doesNotMatch(JSON.stringify(detailResult), /model|prompt|config|secret|api\/|usage/i)
   assert.doesNotMatch(JSON.stringify(result), /model|prompt|config|secret|api\/|usage/i)
   assert.equal((await post({ action: 'download', id })).status, 400)
   assert.deepEqual(
-    result.result.nodes.map((n) => n.title),
+    detailResult.nodes.map((n) => n.title),
     ['报价表', '设备运维方案', '应急响应方案'],
   )
-  assert.ok(result.result.requirements.every((r) => markdown.includes(r.quote)))
+  assert.ok(detailResult.draft.requirements.every((r) => markdown.includes(r.quote)))
   for (const path of [
     '/api/projects',
     '/api/projects/' + id + '/trace',
-    '/api/versions/' + job.result.review,
+    '/api/versions/' + job.packs[0].result.outline,
   ]) {
     assert.equal((await fetch(base + path, { headers: { Authorization: 'Bearer user-a-test' } })).status, 401)
   }
@@ -92,13 +97,9 @@ test('U01 U02 U06 U12 客户只提交一次，校验身份、幂等、断线查�
   assert.equal(detail.status, 200)
   assert.equal((await detail.json()).calls.length, 3)
   assert.ok(list('audit').some((a) => !a.allowed))
-  assert.throws(() => retry(id, true), /已同步/)
-  await run(id, { stage: 'outline', feedback: '校对' })
-  assert.deepEqual(status(get('bid', id)).result, result.result)
-  retry(id, true)
-  const newer = await finish(id)
-  assert.notEqual(newer.result.review, job.result.review)
-  assert.deepEqual(newer.result, view(id).active)
+  assert.throws(() => retry(id, true), /按包/)
+  await assert.rejects(run(id, { stage: 'outline', feedback: '校对' }), /客户页面/)
+  assert.equal(status(get('bid', id)).packs[0].confirmation, detailResult.confirmation)
 })
 test('U05 目录缺项仅修订目录并重新评审，保留问题、证据和调用记录', async (t) => {
   const plan = offline.outline
@@ -108,7 +109,7 @@ test('U05 目录缺项仅修订目录并重新评审，保留问题、证据和�
     return v
   }
   t.after(() => (offline.outline = plan))
-  const { id } = submit('repair', input)
+  const { id } = submit('repair', input, undefined, 1)
   const b = await finish(id)
   assert.equal(b.status, 'done', b.error)
   assert.equal(b.rounds.review, 1)
@@ -135,7 +136,7 @@ test('U04 重复目录问题停止修复，保留待处理状态', async (t) => 
   const outline = offline.outline
   offline.outline = (x) => ({ nodes: outline(x).nodes.slice(1) })
   t.after(() => (offline.outline = outline))
-  const { id } = submit('broken', { ...input })
+  const { id } = submit('broken', { ...input }, undefined, 1)
   const b = await finish(id)
   assert.equal(b.status, 'blocked')
   assert.equal(status(b).result, undefined)
@@ -147,7 +148,7 @@ test('U07 评审中断恢复保留分析和目录，重复恢复不多跑', asyn
     throw Error('模拟中断')
   }
   t.after(() => (offline.review = review))
-  const { id } = submit('resume', input)
+  const { id } = submit('resume', input, undefined, 1)
   const b = await finish(id)
   assert.equal(b.status, 'failed')
   offline.review = review
@@ -207,7 +208,10 @@ test('U10 U11 本地候选版本、发布门槛、冻结配置与独立报告', 
   assert.throws(() => activate({ id: r.id, report: wrong.id }), /端到端/)
   const good = await evaluate({ stage: 'e2e', release: r.id })
   assert.equal(
-    good.cases.every((c) => c.metrics['评审通过率'].score === 100 && c.traceComplete),
+    good.cases.every(
+      (c) =>
+        c.metrics['全流程完成率'].score === 100 && c.results.at(-1)?.stage === 'outline' && c.traceComplete,
+    ),
     true,
   )
   activate({ id: r.id, report: good.id })

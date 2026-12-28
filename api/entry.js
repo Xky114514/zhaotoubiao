@@ -1,3 +1,8 @@
+import { createTrial } from '../core/bids.js'
+import { adminTender } from '../core/cloud-customer.js'
+import { workspaceStep } from '../core/cloud-step.js'
+import { startEvaluation, advanceEvaluation } from '../core/eval.js'
+import { rolePrompts, roleNames } from '../core/roles.js'
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { customerRequest, customerTenant } from '../core/cloud-customer.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
@@ -80,6 +85,8 @@ export async function route(method, url, b = {}) {
       case 'meta':
         return {
           prompts,
+          rolePrompts,
+          roleNames,
           modelDefault,
           availability,
           langfuse: await langfuseStatus(true),
@@ -115,6 +122,7 @@ export async function route(method, url, b = {}) {
       return put('task', { status: 'done', resultId: (await replayCall(id, b.config)).id })
     if (type === 'split') return split(b.markdown)
     if (type === 'projects' && !id) {
+      if (b.engine === 4) return createTrial(b, null)
       const release = b.release ? activeRelease() : null
       if (release) check(release.id === b.release, '发布版本已变化，请重新打开新建项目')
       return createProject({
@@ -134,10 +142,18 @@ export async function route(method, url, b = {}) {
     if (type === 'tasks' && op === 'advance') {
       const t = get('task', id)
       if (!t.advance) return t
+      if (t.kind === 'tender-eval') return advanceEvaluation(t)
       check(t.checkpoint === project(t.project).attempt, '此任务已被后续版本替代')
       return advance(t, { resume: true })
     }
     if (type === 'datasets') return publish(b)
+    if (
+      type === 'evaluations' &&
+      b.release &&
+      get('release', b.release).engine === 4 &&
+      Object.values(get('release', b.release).configs).some((c) => c.provider !== 'offline')
+    )
+      return startEvaluation({ ...b, langfuse: false })
     if (type === 'agents' || type === 'evaluations') {
       const result =
         type === 'agents'
@@ -159,7 +175,16 @@ export default async function handler(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   if (!production && process.env.VERCEL_ENV !== 'preview')
     return res.status(403).json({ error: '仅限云端工作区' })
-  if (req.headers.origin && req.headers.origin !== 'https://' + req.headers.host)
+  const workbench = 'https://gd-tender-analysis.vercel.app'
+  const fromWorkbench = req.headers.origin === workbench
+  if (fromWorkbench) {
+    res.setHeader('Vary', 'Origin')
+    res.setHeader('Access-Control-Allow-Origin', workbench)
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key')
+    res.setHeader('Access-Control-Max-Age', '600')
+    if (req.method === 'OPTIONS') return res.status(204).end()
+  } else if (req.headers.origin && req.headers.origin !== 'https://' + req.headers.host)
     return res.status(403).json({ error: '禁止跨站请求' })
   if (req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json'))
     return res.status(415).json({ error: '仅接受 JSON' })
@@ -168,31 +193,45 @@ export default async function handler(req, res) {
     const path = req.query?.path || url.searchParams.get('path') || url.pathname
     const resource = String(path).replace(/^\/?api\//, '')
     const customer = resource === 'customer'
-    const tenant = customer && customerTenant(req.headers.authorization)
+    if (!customer && fromWorkbench) return res.status(403).json({ error: '仅开放工作台分析接口' })
+    const publicWorkbench = fromWorkbench && !process.env.BID_CUSTOMER_SHA256
+    const tenant =
+      customer &&
+      (production && !publicWorkbench ? customerTenant(req.headers.authorization) : 'api:customer')
     if (customer) {
       if (req.method !== 'POST' || !tenant) return res.status(401).json({ error: '请填写有效的客户访问凭证' })
     } else if (production && !authorize(req, res, resource)) return
     if (resource === 'meta') return res.json(await route('GET', 'meta'))
-    const stored = await readBlob(key, { access: 'private', useCache: false })
-    const docs = stored
-      ? JSON.parse(gunzipSync(Buffer.from(await new Response(stored.stream).arrayBuffer())).toString())
-      : {}
-    const result = await scoped(docs, async () => {
-      if (!stored) await initialize()
-      const result = customer ? await customerRequest(tenant, req.body) : null
-      const value = customer ? result.value : await route(req.method, resource, req.body)
-      if (!customer && req.method === 'POST')
-        put('audit', { who: 'admin', action: 'POST', allowed: true, target: '/api/' + resource }, true)
-      if (!stored || (customer ? result.changed : req.method === 'POST')) {
-        const payload = gzipSync(JSON.stringify(docs))
-        await saveBlob(key, payload, {
+    const trial = req.method === 'POST' && resource.match(/^projects\/([\w-]+)\/tender$/)?.[1]
+    const result = await workspaceStep({
+      resource: trial ? 'customer' : resource,
+      tenant: trial ? 'admin:trial' : tenant,
+      body: trial ? { ...req.body, id: trial } : req.body,
+      read: async () => {
+        const stored = await readBlob(key, { access: 'private', useCache: false })
+        return {
+          etag: stored?.blob.etag,
+          docs: stored
+            ? JSON.parse(gunzipSync(Buffer.from(await new Response(stored.stream).arrayBuffer())).toString())
+            : {},
+        }
+      },
+      save: (docs, etag) =>
+        saveBlob(key, gzipSync(JSON.stringify(docs)), {
           access: 'private',
           addRandomSuffix: false,
           contentType: 'application/gzip',
-          ...(stored ? { ifMatch: stored.blob.etag } : {}),
-        })
-      }
-      return value
+          ...(etag ? { ifMatch: etag } : {}),
+        }),
+      execute: async (body, exists) => {
+        if (!exists) await initialize()
+        if (customer) return customerRequest(tenant, body)
+        if (trial) return adminTender(trial, body)
+        const value = await route(req.method, resource, body)
+        if (req.method === 'POST')
+          put('audit', { who: 'admin', action: 'POST', allowed: true, target: '/api/' + resource }, true)
+        return { value, changed: req.method === 'POST' }
+      },
     })
     return res.json(scrub(result))
   } catch (e) {

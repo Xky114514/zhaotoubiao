@@ -1,3 +1,5 @@
+import { tenderCase } from './tender-eval.js'
+import { roleIds, roleConfig } from './roles.js'
 import { within, now, totals, callsFor } from './ledger.js'
 import { uid } from './source.js'
 import { experiment } from './langfuse.js'
@@ -89,8 +91,66 @@ export async function seed() {
     }
   }
 }
+const expectation = z.object({
+  lot: z.string().min(1),
+  requirements: z.array(z.object({ kind: z.string(), text: z.string(), refs: terms })).min(1),
+  factors: z.array(
+    z.object({
+      kind: z.string(),
+      text: z.string(),
+      refs: terms,
+      points: z.number().nullish(),
+      weight: z.number().nullish(),
+      cap: z.number().nullish(),
+    }),
+  ),
+  titles: terms,
+})
+function packageTruth(p) {
+  const b = get('bid', p.id)
+  const selected = b.packs.filter((t) => t.state !== 'unselected')
+  check(
+    selected.length && selected.every((t) => t.state === 'done' && t.confirmation),
+    '请先生成所有已选包的技术标目录',
+  )
+  return selected.map((t) => {
+    const d = get('confirmation', t.confirmation).draft
+    const titles = get('version', t.result.outline)
+      .output.nodes.filter((n) => !n.parent)
+      .map((n) => n.title)
+    return {
+      lot: t.lot,
+      requirements: d.requirements.map(({ kind, text, refs }) => ({ kind, text, refs })),
+      factors: d.factors.map(({ kind, text, refs, points, weight, cap }) => ({
+        kind,
+        text,
+        refs,
+        points,
+        weight,
+        cap,
+      })),
+      titles,
+    }
+  })
+}
 export function candidate(id) {
   const p = view(id)
+  if (p.engine === 4) {
+    const packs = packageTruth(p)
+    return {
+      name: p.name,
+      engine: 4,
+      project: p.id,
+      basedOn: hash(packs),
+      sections: p.sections,
+      expected: {
+        packs,
+        terms: packs.flatMap((t) => t.requirements.map((r) => r.text)),
+        titles: packs.flatMap((t) => t.titles),
+        tags: p.sections.map((s) => s.tag),
+      },
+    }
+  }
   const titles = requiredTitles(p.sections)
   return {
     name: p.name,
@@ -107,7 +167,39 @@ export function candidate(id) {
 export async function publish(data) {
   check(data.confirmed === true, '请人工核对预期结果后再冻结样本')
   const p = view(data.project)
-  check(p.results.analyze && p.results.review?.passed && p.results.outline, '请先通过目录评审再冻结样本')
+  if (p.engine !== 4)
+    check(p.results.analyze && p.results.review?.passed && p.results.outline, '请先通过目录评审再冻结样本')
+  if (p.engine === 4) {
+    const packs = packageTruth(p)
+    check(data.basedOn === hash(packs), '上游数据已变化，请重新核对')
+    const expected = truth.extend({ packs: z.array(expectation).min(1) }).parse(data.expected)
+    check(
+      expected.packs.map((x) => x.lot).join() === packs.map((x) => x.lot).join(),
+      '包范围变更，请重新核对',
+    )
+    const evidence = get('evidence', p.id)
+    for (const t of expected.packs) {
+      const ids = new Set(
+        evidence.rows
+          .filter((r) => evidence.wholeDocument || !r.lot.length || r.lot.includes(t.lot))
+          .map((r) => r.id),
+      )
+      check(
+        [...t.requirements, ...t.factors].every((r) => r.refs.every((id) => ids.has(id))),
+        '期望证据超出本包',
+      )
+    }
+    const fixtures = { packs, configs: p.configs, version: evidence.version }
+    const revision = hash({ markdown: p.markdown, expected, fixtures })
+    return (
+      list('dataset').find((d) => d.revision === revision) ||
+      put(
+        'dataset',
+        { engine: 4, project: p.id, name: p.name, markdown: p.markdown, expected, fixtures, revision },
+        true,
+      )
+    )
+  }
   check(data.basedOn === hash(p.active), '上游数据已变化，请重新核对')
   const expected = truth.parse(data.expected)
   check(expected.tags.length === p.sections.length, '分类标签数量与章节数不一致')
@@ -162,7 +254,7 @@ export function indicators(stage, x, out, expected) {
   return {}
 }
 const avg = (values) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0)
-async function evaluateCase(d, stage, config, versions) {
+async function evaluateCase(d, stage, config, versions, engine, scratch) {
   const started = Date.now(),
     results = [],
     metrics = {}
@@ -172,7 +264,9 @@ async function evaluateCase(d, stage, config, versions) {
     return result.output
   }
   try {
-    if (stage === 'review') {
+    if (engine === 4) {
+      await tenderCase(d, stage, versions, results, metrics, score, scratch)
+    } else if (stage === 'review') {
       const clean = d.fixtures[stage],
         broken = structuredClone(clean)
       const bad = broken.nodes.pop()
@@ -230,14 +324,10 @@ async function evaluateCase(d, stage, config, versions) {
 export function reports() {
   return list('report').map(({ cases, configs, ...r }) => ({ ...r, count: cases.length }))
 }
-export async function evaluate({
-  stage = 'e2e',
-  datasets: selection,
-  config = {},
-  baseline,
-  langfuse = false,
-  release,
-} = {}) {
+export async function evaluate(
+  { stage = 'e2e', datasets: selection, config = {}, baseline, langfuse = false, release } = {},
+  precomputed = {},
+) {
   check([...ids, 'e2e'].includes(stage), '测评对象无效')
   await seed()
   const keys = selection || samples.map((s) => 'demo-' + s.file)
@@ -246,18 +336,23 @@ export async function evaluate({
     '请选择固定测评样本，勿重复',
   )
   const cases = keys.map((id) => get('dataset', id)).sort((a, b) => a.id.localeCompare(b.id))
-  const suite = hash({ schema: 3, stage, revisions: cases.map((c) => c.revision) })
+  const engine = release ? get('release', release).engine : undefined
+  check(engine === 4 || !cases.some((x) => x.engine === 4), '分包样本需选择新版候选配置进行测评')
+  const suite = hash({ schema: engine || 3, stage, revisions: cases.map((c) => c.revision) })
   const prior = baseline ? get('report', baseline) : null
   check(!prior || prior.suite === suite, '对比必须使用相同的 Agent 和固定样本版本')
   const cfg = configSchema.parse(config)
   check(!cfg.prompt || cfg.provider !== 'offline', '离线规则不执行 Prompt，使用模型模式才能对比 Prompt')
   const versions = release ? get('release', release).configs : null
-  const configs = (stage === 'e2e' ? ids : [stage]).map((s) => configFor(s, versions?.[s] || cfg))
+  const configs =
+    engine === 4
+      ? roleIds.map((s) => roleConfig(s, versions))
+      : (stage === 'e2e' ? ids : [stage]).map((s) => configFor(s, versions?.[s] || cfg))
   const results = []
   const task = async (d) => {
-    const run = uid()
+    const run = precomputed[d.id]?.run || uid()
     const r = await within({ run, mode: 'eval', started: now(), dataset: d.id, policy: { retries: 2 } }, () =>
-      evaluateCase(d, stage, cfg, versions),
+      evaluateCase(d, stage, cfg, versions, engine, precomputed[d.id]?.scratch),
     )
     r.run = run
     const calls = callsFor(run)
@@ -287,6 +382,7 @@ export async function evaluate({
     {
       stage,
       suite,
+      engine,
       release,
       remote,
       datasets: cases.map((d) => d.id),
@@ -304,4 +400,44 @@ export async function evaluate({
     },
     true,
   )
+}
+
+// Hosted evaluations persist a private case store at every model boundary.
+export async function advanceEvaluation(task) {
+  const { options, keys } = task
+  const release = get('release', options.release)
+  const id = keys[task.index],
+    d = get('dataset', id)
+  const state = (task.stores[id] ??= { run: uid(), scratch: {} })
+  try {
+    const finished = await within({ run: state.run, mode: 'eval', started: now(), dataset: id }, () =>
+      tenderCase(d, options.stage || 'e2e', release.configs, [], {}, score, state.scratch, true),
+    )
+    if (finished) task.index++
+    if (task.index === keys.length) {
+      const report = await evaluate(options, task.stores)
+      return put('task', { id: task.id, status: 'done', advance: false, resultId: report.id })
+    }
+    const saved = put('task', task)
+    return { id: saved.id, status: 'running', advance: true }
+  } catch (e) {
+    return put('task', { ...task, status: 'failed', advance: false, error: message(e) })
+  }
+}
+export async function startEvaluation(options) {
+  check([...ids, 'e2e'].includes(options.stage || 'e2e'), '测评对象无效')
+  await seed()
+  const keys = options.datasets || samples.map((x) => 'demo-' + x.file)
+  check(Array.isArray(keys) && keys.length && new Set(keys).size === keys.length, '请指定不重复的测评样本')
+  keys.forEach((k) => get('dataset', k))
+  const t = put('task', {
+    status: 'running',
+    advance: true,
+    kind: 'tender-eval',
+    options,
+    keys,
+    index: 0,
+    stores: {},
+  })
+  return { id: t.id, status: t.status, advance: true }
 }

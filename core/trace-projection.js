@@ -13,6 +13,7 @@ const duration = (start, end) =>
   Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : undefined
 
 export function taskStatus(p, job) {
+  if (job?.engine === 4) return job.status
   if (job && ['queued', 'running'].includes(job.status)) return job.status
   return !job || p.updated > job.updated ? p.status : job.status
 }
@@ -49,7 +50,7 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
   const live = ['running', 'queued'].includes(status)
   const first = Math.min(...runs.map((r) => r.start), stamp(p.parsing || { started: p.created }))
   const last = Math.max(...runs.map((r) => r.end), Date.parse(p.updated))
-  const result = status === 'done' ? '目录评审通过' : undefined
+  const result = status === 'done' ? (p.engine === 4 ? '技术标目录已生成' : '目录评审通过') : undefined
   add(
     {
       id: 'task',
@@ -63,7 +64,9 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
       links: byVersion(p.active),
       outlineCount: versions.get(p.active.outline)?.output?.nodes?.length,
       requirements: versions.get(p.active.analyze)?.output?.requirements?.length,
-      revisions: events.filter((e) => e.type === '评审退回' && e.repair).length,
+      revisions: events.filter(
+        (e) => (e.type === '评审退回' && e.repair) || ['客户修订', '共享条款修订'].includes(e.type),
+      ).length,
       manualChanges: attempts.filter(
         (a) => a.mode === 'manual' && (a.pending?.feedback || a.prior?.[a.stage]),
       ).length,
@@ -118,7 +121,7 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
         : lastVersion?.output?.passed === false
           ? 'blocked'
           : tail?.completed
-            ? tail.stage === 'review'
+            ? tail.stage === 'review' || lastVersion?.output?.direct
               ? 'done'
               : 'paused'
             : tail?.errors?.length
@@ -148,20 +151,24 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
       const previous =
         versions.get(a.prior?.[a.stage]) ||
         (v?.version > 1
-          ? [...versions.values()].find((x) => x.stage === a.stage && x.version === v.version - 1)
+          ? [...versions.values()].find(
+              (x) => x.stage === a.stage && x.lot === a.lot && x.version === v.version - 1,
+            )
           : undefined)
       const prior =
         v?.parents || Object.fromEntries(ids.slice(0, ids.indexOf(a.stage)).map((s) => [s, a.prior?.[s]]))
       const focus = a.id === p.attempt
-      const state = v
-        ? v.output?.passed === false
-          ? 'blocked'
-          : 'done'
-        : focus
-          ? p.status
-          : a.errors?.length
-            ? 'failed'
-            : 'unknown'
+      const state = a.superseded
+        ? 'paused'
+        : v
+          ? v.output?.passed === false
+            ? 'blocked'
+            : 'done'
+          : focus
+            ? p.status
+            : a.errors?.length
+              ? 'failed'
+              : 'unknown'
       const err =
         v?.output?.issues?.[0]?.message || (state === 'failed' && (a.errors?.at(-1)?.message || p.error))
       const spans = Object.values(a.spans || {})
@@ -179,7 +186,9 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
         a.stage === 'analyze' && (index.has(parse) ? parse : source),
         repair?.id,
       ]
-      const title = stageNames[a.stage] || a.stage
+      const title = [a.lot, stageNames[a.stage] || a.stage, ...(a.superseded ? ['旧版已归档'] : [])]
+        .filter(Boolean)
+        .join(' · ')
       add(
         {
           id: a.id,
@@ -188,6 +197,7 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
           kind: 'agent',
           stage: a.stage,
           title,
+          lot: a.lot,
           version: a.completed,
           number: v?.version,
           status: state,
@@ -303,16 +313,17 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
         run: e.run,
         parentId: e.attempt || (e.run ? runKey(e.run) : undefined),
         stage: e.stage,
-        kind: 'revision',
+        kind: /客户|保留差异|选择采购包|生成技术标目录/.test(e.type) ? 'human' : 'revision',
         title: e.type === 'restore' ? '恢复历史版本' : e.type,
-        started: e.updated,
-        approx: true,
+        started: e.waitMs != null ? new Date(Date.parse(e.updated) - e.waitMs).toISOString() : e.updated,
+        ms: e.waitMs,
+        approx: e.waitMs == null,
         status: failed ? 'failed' : 'done',
-        result: e.type === '断点恢复' ? '已保存 ' + e.reused + ' 项进度' : undefined,
+        result: e.type === '断点恢复' && e.reused != null ? '已保存 ' + e.reused + ' 项进度' : undefined,
         error: e.error,
         links: byVersion(e.active),
       },
-      { parsed: e },
+      { parsed: e, attributes: { waitMs: e.waitMs, decision: e.type, feedback: e.reason } },
     )
   }
   // A repair command alone does not establish that a review passed.
@@ -320,7 +331,12 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
     if (n.kind === 'agent' && n.status === 'blocked') {
       const decision = nodes.find((x) => x.kind === 'decision' && x.links.includes(n.id))
       const verified = nodes.find(
-        (x) => x.kind === 'agent' && x.stage === n.stage && x.status === 'done' && x.number > n.number,
+        (x) =>
+          x.kind === 'agent' &&
+          x.stage === n.stage &&
+          x.lot === n.lot &&
+          x.status === 'done' &&
+          x.number > n.number,
       )
       n.resolvedBy = decision?.resolvedBy || verified?.id
       n.verifiedBy = verified?.id
@@ -341,15 +357,17 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
     if (!index.has(target)) throw Object.assign(Error('当前项目中没有该记录'), { status: 404 })
     return payload
   }
-  const pipeline = ['parse', ...ids].map((stage) => {
-    const actual =
-      stage === 'parse'
-        ? index.get(parse)
-        : active?.stage === stage
-          ? index.get(active.id)
-          : index.get(owner(p.active[stage]))
-    return { stage, id: actual?.id, status: actual?.status || 'planned' }
-  })
+  const pipeline = ['parse', ...ids]
+    .filter((stage) => p.engine !== 4 || stage !== 'review' || p.active.review)
+    .map((stage) => {
+      const actual =
+        stage === 'parse'
+          ? index.get(parse)
+          : active?.stage === stage
+            ? index.get(active.id)
+            : index.get(owner(p.active[stage]))
+      return { stage, id: actual?.id, status: actual?.status || 'planned' }
+    })
   return {
     nodes,
     pipeline,
@@ -360,7 +378,11 @@ export function composeTrace({ p, job, attempts, calls, events, versions, ids },
       status: job.status,
       error: job.error,
       run: job.run,
-      currentResult: !!job.result && job.result.review === p.active.review,
+      engine: job.engine,
+      currentResult:
+        job.engine === 4
+          ? job.packs.some((x) => x.result?.outline && x.result.outline === p.active.outline)
+          : !!job.result && job.result.review === p.active.review,
     },
     events: events.map(({ repair, ...e }) => ({
       ...e,

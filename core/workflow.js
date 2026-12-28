@@ -1,3 +1,4 @@
+import { roleIds, roleCall } from './roles.js'
 import { check, uid, split, hash } from './source.js'
 import { ids, configFor, configSchema } from './model.js'
 import { execute } from './agents.js'
@@ -84,7 +85,9 @@ export async function standalone(stage, input, config, feedback) {
   const started = time(),
     run = uid(),
     v = await within({ run, mode: 'debug', started, policy: { retries: 2 } }, () =>
-      execute(stage, input, config, { feedback }),
+      roleIds.includes(stage)
+        ? roleCall(stage, input, { [stage]: config }, '独立试跑').then((r) => ({ ...r, calls: [r.call] }))
+        : execute(stage, input, config, { feedback }),
     )
   return put(
     'version',
@@ -107,6 +110,7 @@ function begin(id, body) {
   project(id)
   return atomic(() => {
     const p = get('project', id)
+    check(!p.engine, '请在客户页面操作确认版本，调试请使用独立试跑')
     check(p.status !== 'running', '项目正在运行，请等待当前任务结束')
     const cmd = command.parse(body)
     if (cmd.basedOn) check(cmd.basedOn === p.updated, '项目版本已更新，请刷新后再试')
@@ -268,6 +272,7 @@ export async function run(id, body = {}, slice = false) {
   }
 }
 export function restore(id, version) {
+  check(!project(id).engine, '客户结果请按包查看历史版本')
   return atomic(() => {
     const p = get('project', id),
       v = get('version', version)

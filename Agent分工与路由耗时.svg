@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1060" viewBox="0 0 1040 1060" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+<rect width="1040" height="1060" fill="#f7f9fc"/>
+<defs>
+<marker id="a" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+<path d="M0 0L7 3.5L0 7Z" fill="#72849b"/>
+</marker>
+</defs>
+<text x="40" y="52" font-size="30" fill="#152c47" font-weight="700">招标文件分析   /   程序、Agent 与人工分工</text>
+<text x="40" y="85" font-size="17" fill="#536b84" font-weight="400">整份 Markdown 模式　·　蓝色为程序，紫色为模型，绿色为人工操作</text>
+<rect x="40" y="120" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="154" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="154" font-size="17" fill="#193450" font-weight="400">解析 Markdown，记录行号、页标和表头</text>
+<path d="M300 174v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="196" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="230" font-size="17" fill="#175c9d" font-weight="700">A1</text>
+<text x="130" y="230" font-size="17" fill="#193450" font-weight="400">按多级标题建立章节索引，保留原文引用</text>
+<path d="M300 250v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="272" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="306" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="306" font-size="17" fill="#193450" font-weight="400">按标题路径和正文线索分别匹配两路上下文</text>
+<rect x="40" y="348" width="252" height="54" rx="10" fill="#eae5ff"/>
+<text x="55" y="382" font-size="17" fill="#583cb8" font-weight="700">A2</text>
+<text x="130" y="382" font-size="17" fill="#193450" font-weight="400">提取采购要求</text>
+<rect x="308" y="348" width="252" height="54" rx="10" fill="#eae5ff"/>
+<text x="323" y="382" font-size="17" fill="#583cb8" font-weight="700">A3</text>
+<text x="398" y="382" font-size="17" fill="#193450" font-weight="400">提取评分标准</text>
+<path d="M300 326v10H166v10" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<path d="M166 402v10H300v10" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<path d="M300 326v10H434v10" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<path d="M434 402v10H300v10" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="424" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="458" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="458" font-size="17" fill="#193450" font-weight="400">合并两表，核对原文、金额和计分规则</text>
+<path d="M300 478v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="500" width="520" height="54" rx="10" fill="#eae5ff"/>
+<text x="55" y="534" font-size="17" fill="#583cb8" font-weight="700">A4</text>
+<text x="130" y="534" font-size="17" fill="#193450" font-weight="400">关联采购要求与评分项，提出疑点</text>
+<path d="M300 554v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="576" width="520" height="54" rx="10" fill="#d2f3e8"/>
+<text x="55" y="610" font-size="17" fill="#006854" font-weight="700">人工</text>
+<text x="130" y="610" font-size="17" fill="#193450" font-weight="400">处理问题，确认同一版本的两张表</text>
+<path d="M300 630v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="652" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="686" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="686" font-size="17" fill="#193450" font-weight="400">保存确认快照，可分别导出两张表</text>
+<path d="M300 706v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="728" width="520" height="54" rx="10" fill="#eae5ff"/>
+<text x="55" y="762" font-size="17" fill="#583cb8" font-weight="700">Agent</text>
+<text x="130" y="762" font-size="17" fill="#193450" font-weight="400">依据已确认的两表拟定技术标目录</text>
+<path d="M300 782v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="804" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="838" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="838" font-size="17" fill="#193450" font-weight="400">检查目录顺序和覆盖范围</text>
+<path d="M300 858v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="880" width="520" height="54" rx="10" fill="#eae5ff"/>
+<text x="55" y="914" font-size="17" fill="#583cb8" font-weight="700">Agent</text>
+<text x="130" y="914" font-size="17" fill="#193450" font-weight="400">独立评审目录，程序汇总评审结果</text>
+<path d="M300 934v20" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="956" width="520" height="54" rx="10" fill="#dfeefc"/>
+<text x="55" y="990" font-size="17" fill="#175c9d" font-weight="700">程序</text>
+<text x="130" y="990" font-size="17" fill="#193450" font-weight="400">评审通过，展示目录与响应依据</text>
+<path d="M560 223H598" fill="none" stroke="#72849b" stroke-width="2" marker-end="url(#a)"/>
+<rect x="600" y="120" width="402" height="526" rx="10" fill="#172d48"/>
+
+<text x="626" y="166" font-size="22" fill="white" font-weight="700">A1　程序建索引与路由</text>
+<text x="626" y="228" font-size="38" fill="#ffd48b" font-weight="700">0 次模型调用</text>
+<g font-size="17" fill="#e1ebf9">
+<text x="626" y="276">同一份原文的本地试算</text>
+<text x="626" y="312">113 个标题块，保留 1,318 条原文引用</text>
+<text x="626" y="369">仅 A2　采购需求、交付等</text>
+<text x="925" y="369">45 块</text>
+<text x="626" y="407">仅 A3　评分办法、分值等</text>
+<text x="925" y="407">15 块</text>
+<text x="626" y="445">两路共享　资格、更正及待分类内容</text>
+<text x="925" y="445">43 块</text>
+<text x="626" y="483">纯父标题　随下级路径提供</text>
+<text x="925" y="483">10 块</text>
+<path d="M626 514H974" stroke="#526a82"/>
+<text x="626" y="557">A2 收到 88 个章节，A3 收到 58 个。</text>
+<text x="626" y="594">原文仍按行引用，方便回查与核验。</text>
+</g>
+<rect x="600" y="668" width="402" height="342" rx="10" fill="white"/>
+<text x="625" y="708" font-size="21" fill="#193450" font-weight="700">上下文与执行顺序</text>
+<text x="625" y="748" font-size="16" fill="#193450" font-weight="400">同一节尽量完整传入。过长时分批，</text>
+<text x="625" y="777" font-size="16" fill="#193450" font-weight="400">每批保留多级标题路径和表头。</text>
+<text x="625" y="806" font-size="16" fill="#193450" font-weight="400">
+</text>
+<text x="625" y="835" font-size="16" fill="#193450" font-weight="400">A2 和 A3 默认在同一批内并行。</text>
+<text x="625" y="864" font-size="16" fill="#193450" font-weight="400">配置总费用限制时，两者依次执行。</text>
+<text x="625" y="893" font-size="16" fill="#193450" font-weight="400">
+</text>
+<text x="625" y="922" font-size="16" fill="#193450" font-weight="400">修改两表后，重新核验并交给 A4 复核。</text>
+<text x="625" y="951" font-size="16" fill="#193450" font-weight="400">目录问题可限次重拟，原文理解有误时</text>
+<text x="625" y="980" font-size="16" fill="#193450" font-weight="400">退回两表重新处理和确认。</text>
+</svg>
+

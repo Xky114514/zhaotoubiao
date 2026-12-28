@@ -11,7 +11,7 @@ Object.assign(process.env, {
 })
 const { scoped } = await import('../core/store.js')
 const { customerTenant, customerRequest } = await import('../core/cloud-customer.js')
-test('客户上传、隔离、跨请求恢复和目录评审', async () => {
+test('客户上传、隔离、跨请求恢复和目录直出', async () => {
   const hash = createHash('sha256').update('test').digest('hex')
   assert.equal(customerTenant('Bearer invalid', hash), null)
   const tenant = customerTenant('Bearer test', hash)
@@ -36,12 +36,19 @@ test('客户上传、隔离、跨请求恢复和目录评审', async () => {
     state = await request({ action: 'status', id, advance: true })
     if (!['queued', 'running'].includes(state.status)) break
   }
+  assert.equal(state.status, 'confirm')
+  const { lot, revision } = state.packs[0]
+  assert.equal((await request({ action: 'analysis', id, lot })).nodes, null)
+  await request({ action: 'confirm', id, lot, revision })
+  for (let i = 0; i < 10; i++) {
+    state = await request({ action: 'status', id, advance: true })
+    if (state.status === 'done') break
+  }
   assert.equal(state.status, 'done')
-  assert.equal(state.stage, 'review')
-  assert.equal(state.completed, 3)
-  assert.equal(state.result.review.passed, true)
-  assert.equal(state.result.nodes.length, 3)
-  assert.ok(state.result.requirements.length)
+  const detail = await request({ action: 'analysis', id, lot })
+  assert.equal(detail.review, null)
+  assert.equal(detail.nodes.length, 3)
+  assert.ok(detail.draft.requirements.length)
   assert.deepEqual(await request({ action: 'status', id }), state)
   await assert.rejects(request({ action: 'download', id }), /无效的任务请求/)
 })

@@ -1,3 +1,5 @@
+import { roleIds, roleConfig } from './roles.js'
+import { advanceAnalysis, customerStatus, newAnalysis, interruptAnalysis } from './analysis.js'
 import { z } from 'zod'
 import { atomic, put, get, list, find, message, live } from './store.js'
 import { project, run, createProject } from './workflow.js'
@@ -44,24 +46,34 @@ export function activeRelease() {
     : {
         id: 'default',
         configs: Object.fromEntries(
-          ids.map((s) => [
+          [...ids, ...roleIds].map((s) => [
             s,
-            { provider: availability.anthropic ? 'anthropic' : 'offline', model: modelDefault, prompt: '' },
+            {
+              provider: availability.anthropic ? 'anthropic' : availability.openai ? 'openai' : 'offline',
+              model: modelDefault,
+              prompt: '',
+            },
           ]),
         ),
       }
 }
 export function newRelease(data) {
-  const configs = fixed({ configs: z.record(z.enum(ids), configSchema).parse(data.configs) })
-  for (const s of ids) check(availability[configs[s].provider], '对应模型未配置')
+  const { a1: legacyRouter, a4: legacyLinks, audit: legacyAudit, ...modelConfigs } = data.configs
+  const configs = fixed({
+    configs: z.partialRecord(z.enum([...ids, ...roleIds]), configSchema).parse(modelConfigs),
+  })
+  for (const s of [...ids, ...roleIds]) check(availability[configs[s]?.provider], '对应模型未配置')
   return put(
     'release',
     {
       configs,
       name: z.string().trim().min(1).max(100).parse(data.name),
+      engine: 4,
       parent: activeRelease().id,
       created: now(),
-      prompts: ids.map((s) => configFor(s, configs[s]).promptVersion),
+      prompts: [...ids, ...roleIds].map((s) =>
+        roleIds.includes(s) ? roleConfig(s, configs).promptVersion : configFor(s, configs[s]).promptVersion,
+      ),
     },
     true,
   )
@@ -72,17 +84,24 @@ export function activate({ id, report }) {
     test = get('report', report)
   check(
     test.stage === 'e2e' &&
+      test.engine === r.engine &&
       test.release === id &&
       test.cases.length >= 2 &&
       !test.failures &&
       test.cases.every(
         (c) =>
           c.traceComplete &&
+          (r.engine !== 4 ||
+            ((!c.metrics['分包参考一致率'] || c.metrics['分包参考一致率'].score === 100) &&
+              ['按包证据有效率', '确认与版本一致率', '目录顺序符合率'].every(
+                (k) => c.metrics[k]?.score === 100,
+              ))) &&
           c.metrics['全流程完成率']?.score === 100 &&
-          c.metrics['评审通过率']?.score === 100 &&
-          c.results.at(-1)?.stage === 'review',
+          (r.engine === 4
+            ? c.results.at(-1)?.stage === 'outline'
+            : c.metrics['评审通过率']?.score === 100 && c.results.at(-1)?.stage === 'review'),
       ),
-    '请先通过该候选版本的端到端测评（至少两份样本，三步完成且目录评审通过）',
+    '请先通过该候选版本的端到端测评（至少两份样本，流程完整并满足测评要求）',
   )
   return promote(r.id, report)
 }
@@ -93,8 +112,16 @@ function promote(release, report) {
   })
 }
 function fixed(release) {
+  check(
+    ids.every((s) => release.configs[s]),
+    '缺少流程配置',
+  )
   return Object.fromEntries(
-    ids.map((s) => {
+    [...ids, ...roleIds].map((s) => {
+      if (roleIds.includes(s)) {
+        const { system, promptVersion, engine, role, ...c } = roleConfig(s, release.configs)
+        return [s, c]
+      }
       const c = release.configs[s]
       return [s, { ...c, template: c.template || prompts[s] }]
     }),
@@ -106,14 +133,32 @@ function log(b, type, info = {}) {
 function save(b, changes) {
   return put('bid', { ...b, ...changes })
 }
-export function submit(tenant, body, enqueue = wake) {
-  const { key, filename } = z
+export function createTrial(body, enqueue = wake) {
+  const release = body.release
+    ? activeRelease()
+    : { configs: Object.fromEntries(ids.map((id) => [id, configSchema.parse(body.config || {})])) }
+  check(!body.release || release.id === body.release, '发布版本已变化')
+  const name = z.string().trim().min(1).max(150).parse(body.name)
+  const bid = submit(
+    'admin:trial',
+    { markdown: body.markdown, filename: name + '.md', key: uid(), scope: 'document' },
+    enqueue,
+    4,
+    release,
+  )
+  return get('project', bid.id)
+}
+export function submit(tenant, body, enqueue = wake, engine = 4, trialRelease = null) {
+  const { key, filename, origin, analysisMode } = z
     .object({
       key: z.string().min(8).max(160),
       filename: z.string().min(4).max(180).regex(/\.md$/i),
       markdown: z.string().trim().min(1).max(1000000),
+      origin: z.record(z.string().max(40), z.string().max(500)).optional(),
+      analysisMode: z.enum(['tech', 'commercial', 'both']).optional(),
     })
     .parse(body)
+  const mode = analysisMode || 'tech'
   check(!/[\u0000\ufffd]/.test(body.markdown) && body.markdown.length <= 1000000, '需要有效的 UTF-8 Markdown')
   const digest = hash(body.markdown)
   const b = atomic(() => {
@@ -123,7 +168,7 @@ export function submit(tenant, body, enqueue = wake) {
       if (saved.digest !== digest) throw Object.assign(Error('请求键已用于另一份文件'), { status: 409 })
       return get('bid', saved.bid)
     }
-    const release = activeRelease(),
+    const release = trialRelease || activeRelease(),
       configs = fixed(release),
       limits = policy()
     const p = createProject({
@@ -143,9 +188,11 @@ export function submit(tenant, body, enqueue = wake) {
       'bid',
       {
         id: p.id,
+        ...(engine === 4 ? newAnalysis(p, body.scope === 'document', mode) : {}),
         run: uid(),
         tenant,
         filename,
+        ...(origin ? { origin } : {}),
         created: now(),
         seq: 1,
         status: 'queued',
@@ -163,6 +210,7 @@ export function submit(tenant, body, enqueue = wake) {
   return b
 }
 export function status(b) {
+  if (b.engine === 4) return customerStatus(b)
   const p = project(b.id),
     a = p.attempt ? get('attempt', p.attempt) : null
   const summary = {
@@ -203,6 +251,7 @@ export function status(b) {
 export function retry(id, internal = false, enqueue = wake) {
   const b = atomic(() => {
     const b = get('bid', id)
+    check(b.engine !== 4, '请在客户页面按包确认或重试')
     check(project(id).status !== 'running', '项目正在运行')
     check(b.status !== 'done' || b.result?.review !== project(id).active.review, '当前目录评审结果已同步')
     check(b.status === 'failed' || (internal && ['blocked', 'done'].includes(b.status)), '当前任务不能重试')
@@ -233,6 +282,7 @@ function nextFix(p, b, stage) {
   }
 }
 async function processBid(b, slice = false) {
+  if (b.engine === 4) return advanceAnalysis(b, slice)
   const id = b.id,
     p0 = project(id)
   await within(
@@ -304,9 +354,18 @@ export function wake() {
   })
 }
 export function recover() {
+  const interrupted = new Set(
+    list('call')
+      .filter((c) => c.status === 'running' && c.provider !== 'offline' && !live(c.pid))
+      .map((c) => c.project),
+  )
   interruptCalls()
   for (const b of list('bid'))
     if (b.status === 'running' && !live(b.pid)) {
+      if (b.engine === 4 && interrupted.has(b.id)) {
+        interruptAnalysis(b)
+        continue
+      }
       const p = project(b.id)
       save(b, { status: 'queued', command: p.status === 'blocked' || p.status === 'done' ? null : b.command })
     }
@@ -335,12 +394,30 @@ export function overview(calls = list('call')) {
       release: p.release,
       status: state,
       stage: p.pending?.stage || Object.keys(p.active).at(-1),
-      current: running
-        .map((c) => c.label)
-        .join('、')
-        .slice(0, 120),
+      current:
+        b?.engine === 4 && !running.length
+          ? b.packs
+              .map(
+                (x) =>
+                  x.lot +
+                  ' · ' +
+                  ({
+                    confirm: '报告已生成',
+                    pending: '报告已生成',
+                    unselected: '待选择',
+                    done: '已完成',
+                    running: '处理中',
+                    blocked: '评审未通过',
+                    failed: '已中断',
+                  }[x.state] || x.state),
+              )
+              .join('、')
+          : running
+              .map((c) => c.label)
+              .join('、')
+              .slice(0, 120),
       completed: Object.keys(p.active),
-      production: !!b,
+      production: !!b && b.tenant !== 'admin:trial',
       created: p.created,
       updated: [b?.updated, p.updated, a?.updated].filter(Boolean).sort().at(-1),
       ms: Date.parse(ended) - Date.parse(started),

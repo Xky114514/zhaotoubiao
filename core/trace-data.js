@@ -12,6 +12,13 @@ export const duration = (ms) =>
 const time = (x) => Date.parse(x.started || x.updated)
 const isProgram = (c) => c.provider === 'offline' || (!c.provider && c.model === 'rules-v1')
 const names = {
+  lots: '个采购包',
+  routes: '个已路由原文块',
+  blocks: '个原文块',
+  items: '项提取结果',
+  factors: '项评审记录',
+  links: '处关联',
+  coverage: '个已登记原文块',
   sections: '段原文',
   requirements: '项要求',
   nodes: '个目录项',

@@ -3,7 +3,9 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { env } from '../core/model.js'
 import { put, find } from '../core/store.js'
 import { hash, uid } from '../core/source.js'
-import { submit, status, retry } from '../core/bids.js'
+import { wake } from '../core/bids.js'
+import { customerRequest } from '../core/cloud-customer.js'
+import { scrub } from '../core/ledger.js'
 
 const rand = () => randomBytes(32).toString('hex')
 function operatorKey() {
@@ -29,7 +31,8 @@ export function audit(who, action, target, allowed = true) {
   put('audit', { who, action, target, allowed }, true)
 }
 export function access(http) {
-  const key = operatorKey(),
+  const local = !process.env.VERCEL && env.VITE_LOCAL_NO_LOGIN === '1'
+  const key = local ? null : operatorKey(),
     sessions = new Map(),
     clients = JSON.parse(env.BID_CLIENTS || '{}')
   const staff = JSON.parse(env.BID_STAFF || '{}')
@@ -37,8 +40,14 @@ export function access(http) {
     equal(credential, key)
       ? 'admin'
       : ['reviewer', 'engineer', 'tester'].find((role) => equal(credential, staff[role]))
+  if (local) http.use((req,res,next) => {
+    if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+      return res.sendStatus(403)
+    next()
+  })
   http.post('/admin/session', (req, res) => {
     res.set('Cache-Control', 'no-store')
+    if (local) return res.json({ok:true})
     if (req.body?.logout) {
       sessions.delete(cookie(req, 'bid_admin'))
       res.clearCookie('bid_admin', options)
@@ -57,7 +66,7 @@ export function access(http) {
   })
   http.use('/api', (req, res, next) => {
     const session = sessions.get(cookie(req, 'bid_admin'))
-    const role = req.get('authorization')
+    const role = local ? 'admin' : req.get('authorization')
       ? identify(bearer(req))
       : session?.expires > Date.now()
         ? session.role
@@ -71,7 +80,10 @@ export function access(http) {
       role === 'admin' ||
       (req.method === 'GET' && !/\/runs\//i.test(req.path)) ||
       (req.method === 'POST' &&
-        (/^\/issues\/[\w-]+$/.test(req.path) ||
+        ((/^\/projects\/[\w-]+\/tender$/.test(req.path) &&
+          ['analysis', 'status', 'source', 'export'].includes(req.body?.action) &&
+          !req.body?.advance) ||
+          /^\/issues\/[\w-]+$/.test(req.path) ||
           (role === 'engineer' &&
             /^\/(?:agents\/\w+|calls\/[\w-]+\/replay|releases|probe)$/.test(req.path)) ||
           (role === 'tester' && /^\/(?:evaluations|datasets)$/.test(req.path))))
@@ -83,7 +95,7 @@ export function access(http) {
     if (req.path !== '/meta' && !req.path.startsWith('/tasks/')) audit(role, req.method, path)
     next()
   })
-  http.post('/v1/bids', (req, res) => {
+  http.post('/v1/bids', async (req, res) => {
     res.set('Cache-Control', 'no-store')
     const deny = (code, error) => {
       audit('client', '拒绝访问', '/v1/bids', false)
@@ -92,43 +104,35 @@ export function access(http) {
     try {
       let tenant
       const token = bearer(req)
-      if (req.get('authorization')) {
+      if (!local && req.get('authorization')) {
         tenant = Object.keys(clients).find((k) => equal(token, clients[k]))
         if (!tenant) return deny(401, '无效凭证')
         tenant = 'api:' + tenant
       } else {
-        if (Object.keys(clients).length) return deny(401, '请使用客户访问凭证')
-        let sid = cookie(req, 'bid_client')
-        tenant = sid && find('browser', hash(sid))?.tenant
-        if (!tenant) {
-          sid = rand()
-          tenant = 'web:' + uid()
-          put('browser', { id: hash(sid), tenant }, true)
-          res.cookie('bid_client', sid, { ...options, maxAge: 30 * 86400000 })
+        if (!local && Object.keys(clients).length) return deny(401, '请使用客户访问凭证')
+        const crossPort = req.headers.origin && req.headers.origin !== 'http://' + (req.headers.host || '')
+        if (crossPort) {
+          tenant = 'api:customer'
+        } else {
+          let sid = cookie(req, 'bid_client')
+          tenant = sid && find('browser', hash(sid))?.tenant
+          if (!tenant) {
+            sid = rand()
+            tenant = 'web:' + uid()
+            put('browser', { id: hash(sid), tenant }, true)
+            res.cookie('bid_client', sid, { ...options, maxAge: 30 * 86400000 })
+          }
         }
       }
       const body = req.body || {}
-      if (body.action === 'submit') {
-        const b = submit(tenant, { ...body, key: req.get('idempotency-key') || body.key })
-        audit(tenant, '提交', b.id)
-        return res.status(202).json(status(b))
-      }
-      if (!['status', 'retry'].includes(body.action) || typeof body.id !== 'string')
-        return deny(400, '操作或任务编号无效')
-      const b = find('bid', body.id)
-      if (!b || b.tenant !== tenant) return deny(404, '任务不存在')
-      if (body.action === 'status') return res.json(status(b))
-      audit(tenant, body.action, b.id)
-      return res.json(status(retry(b.id)))
+      const result = await customerRequest(
+        tenant,
+        { ...body, key: req.get('idempotency-key') || body.key },
+        wake,
+      )
+      return res.status(body.action === 'submit' ? 202 : 200).json(scrub(result.value))
     } catch (e) {
-      res.status(e.status || 400).json({
-        error:
-          e.status === 409
-            ? '该请求编号已用于另一份文件'
-            : e.message?.startsWith('文件') || e.message?.startsWith('需要有效')
-              ? e.message
-              : '请上传包含正文的 UTF-8 Markdown 文件（最多 100 万字符），并提供有效请求键。',
-      })
+      return deny(e.status || 400, scrub(e.message || '操作失败'))
     }
   })
 }

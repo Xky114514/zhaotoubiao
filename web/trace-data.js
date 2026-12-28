@@ -27,7 +27,9 @@ export const states = {
   paused: '等待继续',
   done: '已完成',
   unknown: '未记录',
-  pending: '待处理',
+  select: '待选包',
+  confirm: '报告已生成',
+  pending: '报告已生成',
   waiting: '等待输入',
 }
 export const exception = (n) => ['blocked', 'failed', 'waiting', 'pending'].includes(n.status)

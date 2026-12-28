@@ -1,3 +1,4 @@
+import { TenderDesk } from './tender-desk'
 import React, { useEffect, useState } from 'react'
 import {
   Search,
@@ -15,6 +16,8 @@ import {
   SlidersHorizontal,
   ScanText,
   Link2,
+  Activity,
+  Database,
 } from 'lucide-react'
 import {
   api,
@@ -29,6 +32,8 @@ import {
   Provider,
   Save,
   fmt,
+  PageHeader,
+  EmptyState,
 } from './common'
 export function Create({ meta, create, close, busy }) {
   const [name, setName] = useState(''),
@@ -39,17 +44,16 @@ export function Create({ meta, create, close, busy }) {
     [file, setFile] = useState(''),
     [error, setError] = useState('')
   useEffect(() => {
-    if (meta.hosted)
-      api('release')
-        .then((r) => {
-          if (r.id !== 'default') setRelease(r)
-        })
-        .catch((e) => setError(e.message))
+    api('release')
+      .then((r) => {
+        if (r.id !== 'default') setRelease(r)
+      })
+      .catch((e) => setError(e.message))
   }, [meta.hosted])
   async function upload(f) {
     if (!f) return
     if (!/\.(md|markdown)$/i.test(f.name)) {
-      setError('请选择 Markdown 文件')
+      setError('请选择 Markdown 文件（.md）')
       return
     }
     const text = await f.text()
@@ -63,7 +67,7 @@ export function Create({ meta, create, close, busy }) {
     setError('')
   }
   return (
-    <Modal close={close} title="新建招标分析项目">
+    <Modal close={close} title="新建试验项目">
       <div className="stack">
         <label
           className="drop"
@@ -73,9 +77,9 @@ export function Create({ meta, create, close, busy }) {
             upload(e.dataTransfer.files[0])
           }}
         >
-          <FileUp size={28} />
-          <b>{file || '点击上传或拖入招标文件'}</b>
-          <small>{file ? markdown.length + ' 字 · 点击重新选择' : 'Markdown 格式 · UTF-8 编码'}</small>
+          <FileUp size={26} />
+          <b>{file || '点击上传或拖入招标 Markdown 文件'}</b>
+          <small>{file ? markdown.length.toLocaleString() + ' 字 · 点击重新选择' : '仅支持 .md / .markdown · UTF-8'}</small>
           <input type="file" hidden accept=".md,.markdown" onChange={(e) => upload(e.target.files[0])} />
         </label>
         {error && <p className="warning">{error}</p>}
@@ -89,7 +93,7 @@ export function Create({ meta, create, close, busy }) {
             rows={5}
             value={markdown}
             onChange={(e) => setText(e.target.value)}
-            placeholder="也可以直接粘贴 Markdown 内容"
+            placeholder="也可直接粘贴 Markdown 原文"
           />
         </label>
         {release && (
@@ -99,7 +103,7 @@ export function Create({ meta, create, close, busy }) {
               value={useRelease ? 'published' : 'manual'}
               onChange={(e) => selectRelease(e.target.value === 'published')}
             >
-              <option value="manual">手动选择</option>
+              <option value="manual">手动选择模型</option>
               <option value="published">使用已发布版本 · {release.name}</option>
             </select>
           </label>
@@ -111,10 +115,10 @@ export function Create({ meta, create, close, busy }) {
             className="primary"
             disabled={busy || !name.trim() || !markdown.trim()}
             onClick={() =>
-              create({ markdown, name, ...(useRelease ? { release: release.id } : { config: c }) })
+              create({ engine: 4, markdown, name, ...(useRelease ? { release: release.id } : { config: c }) })
             }
           >
-            创建并切分 <ArrowRight />
+            创建并分析 <ArrowRight />
           </button>
         </div>
       </div>
@@ -166,7 +170,144 @@ function Correction({ p, request, meta, close, start, busy }) {
     </Modal>
   )
 }
-export function Bench({ navigate, p, meta, start, busy, openVersion }) {
+export function Bench(props) {
+  return props.p.engine === 4 ? <AnalysisBench key={props.p.id} {...props} /> : <ClassicBench {...props} />
+}
+function AnalysisBench({ p, projects = [], select, navigate, goTo, meta, openVersion, refresh }) {
+  const [bid, update] = useState(null),
+    [error, fail] = useState(''),
+    [showVersions, setShowVersions] = useState(false)
+  const trial = p.tenant === 'admin:trial' && meta.role === 'admin'
+  const request = (body) => api('projects/' + p.id + '/tender', body)
+  useEffect(() => {
+    if (bid && !['queued', 'running'].includes(bid.status)) {
+      refresh(p.id).catch((e) => fail(e.message))
+    }
+  }, [bid?.seq])
+  const polling = !bid || ['queued', 'running'].includes(bid.status)
+  useEffect(() => {
+    if (!polling) return
+    let active = true,
+      timer
+    async function load() {
+      try {
+        const x = await request({ action: 'status', advance: trial && meta.hosted })
+        if (active) {
+          update(x)
+          fail('')
+        }
+      } catch (e) {
+        if (active) fail(e.message)
+      }
+      if (active) timer = setTimeout(load, 2000)
+    }
+    load()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [polling, p.id])
+
+  return (
+    <div className="stack studio">
+      <PageHeader
+        title="分析工作台"
+        badge={
+          <span className={'badge ' + (trial ? 'trial' : 'info')}>
+            {trial ? '内部试验 · 可操作' : '客户任务 · 只读'}
+          </span>
+        }
+        tip={
+          trial
+            ? '内部试验项目，可在工作台模拟确认报告、生成目录，并沉淀为测评样本。'
+            : '客户上传任务为只读视图，避免误改动客户侧状态；如需复现可前往执行链路查看输入。'
+        }
+      >
+        {projects.length > 1 && select && (
+          <select
+            className="wb-select"
+            aria-label="切换项目"
+            value={p.id}
+            onChange={(e) => select(e.target.value)}
+          >
+            {projects.map((pr) => (
+              <option key={pr.id} value={pr.id}>
+                {pr.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <button disabled={!p.history?.length} onClick={() => setShowVersions(true)}>
+          <History size={15} />
+          历史版本 ({p.history?.length || 0})
+        </button>
+        {p.status === 'done' && goTo && (
+          <button onClick={() => goTo('datasets', { datasetProjectId: p.id })}>
+            <Database size={15} />
+            沉淀为样本
+          </button>
+        )}
+        <button onClick={() => navigate('detail')}>
+          <Activity size={15} />
+          执行链路
+        </button>
+      </PageHeader>
+
+      {error && <p className="warning">{error}</p>}
+      {!bid && !error && (
+        <div className="card padded">
+          <Spinner />
+        </div>
+      )}
+      {bid && <TenderDesk {...{ bid, request, update }} readOnly={!trial} />}
+
+      {showVersions && (
+        <Modal title={`历史版本 · ${p.name}`} close={() => setShowVersions(false)}>
+          {p.history?.length ? (
+            <table className="gridtable">
+              <thead>
+                <tr>
+                  <th>标包 / 环节</th>
+                  <th>版本</th>
+                  <th>模型</th>
+                  <th>时间</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.history.map((v) => (
+                  <tr key={v.id}>
+                    <td>
+                      {v.lot ? `${v.lot} · ` : ''}
+                      {labels[v.stage] || v.stage}
+                    </td>
+                    <td>V{v.version}</td>
+                    <td className="mono">{v.model}</td>
+                    <td>{fmt(v.updated)}</td>
+                    <td>
+                      <button
+                        className="mini"
+                        onClick={() => {
+                          setShowVersions(false)
+                          openVersion(v.id)
+                        }}
+                      >
+                        详情
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <EmptyState title="暂无历史版本" />
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+function ClassicBench({ navigate, p, meta, start, busy, openVersion }) {
   const [versions, showVersions] = useState(false)
   const [stage, setStage] = useState(p.active.outline ? 'outline' : 'analyze'),
     [request, setRequest] = useState(null),

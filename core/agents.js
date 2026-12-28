@@ -1,3 +1,4 @@
+import { roleCall } from './roles.js'
 import { isDeepStrictEqual } from 'node:util'
 import { analyzeIndexed, indexedNodes } from './indexing.js'
 import { chain, generation } from './langfuse.js'
@@ -183,7 +184,33 @@ export async function replayCall(id, config) {
     run = uid(),
     started = now(),
     stage = original.stage
-  const ruleCall = original.input?.sections?.[0]?.ruleVersion === 'structured-v2'
+  if (original.role) {
+    const { provider, model, template, prompt, temperature } = original
+    const v = await within({ mode: 'debug', run, started }, () =>
+      roleCall(
+        original.role,
+        original.input,
+        { [original.role]: { provider, model, template, prompt, temperature, ...config } },
+        '独立回放',
+      ),
+    )
+    return put(
+      'version',
+      {
+        ...v,
+        mode: 'replay',
+        sourceCall: id,
+        run,
+        started,
+        usage: totals(callsFor(run)),
+        version: 1,
+        calls: [v.call],
+      },
+      true,
+    )
+  }
+  const ruleCall =
+    original.provider === 'offline' && original.input?.sections?.[0]?.ruleVersion === 'structured-v2'
   const c = ruleCall ? indexedConfig(stage) : configFor(stage, config)
   const limit = original.request?.max_tokens || { analyze: 10000, outline: 9000 }[stage] || 8000
   const input = original.input
@@ -228,7 +255,8 @@ const indexedConfig = (stage) =>
   configFor(stage, { provider: 'offline', template: '根据原文清单及证据行执行结构化核验 v2' })
 async function perform(stage, input, config, options) {
   const x = inputFor(stage, input)
-  const indexed = x.sections[0].ruleVersion === 'structured-v2'
+  const indexed =
+    (!config.provider || config.provider === 'offline') && x.sections[0].ruleVersion === 'structured-v2'
   const c = indexed ? indexedConfig(stage) : configFor(stage, config)
   const calls = []
   async function invoke(data, label, limit) {
