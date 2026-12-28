@@ -194,10 +194,10 @@ export default async function handler(req, res) {
     const resource = String(path).replace(/^\/?api\//, '')
     const customer = resource === 'customer'
     if (!customer && fromWorkbench) return res.status(403).json({ error: '仅开放工作台分析接口' })
-    const publicWorkbench = fromWorkbench && !process.env.BID_CUSTOMER_SHA256
+    const requireCustomerKey = production && process.env.BID_REQUIRE_CUSTOMER_KEY === '1'
     const tenant =
       customer &&
-      (production && !publicWorkbench ? customerTenant(req.headers.authorization) : 'api:customer')
+      (requireCustomerKey ? customerTenant(req.headers.authorization) : 'api:customer')
     if (customer) {
       if (req.method !== 'POST' || !tenant) return res.status(401).json({ error: '请填写有效的客户访问凭证' })
     } else if (production && process.env.BID_REQUIRE_ADMIN_LOGIN === '1' && !authorize(req, res, resource))
