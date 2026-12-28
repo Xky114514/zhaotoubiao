@@ -2,6 +2,8 @@
 .env
 data/
 work/
+outputs/
+.codex-attachments/
 __pycache__/
 *.log
 *.dpapi

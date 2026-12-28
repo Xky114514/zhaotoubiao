@@ -1,16 +1,21 @@
 import shutil,uuid,threading,re,traceback,json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from fastapi import FastAPI,HTTPException,UploadFile,Form
+from fastapi import FastAPI,HTTPException,UploadFile,Form,Request
 from fastapi.responses import FileResponse,JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel,Field
-from openai import APIError
 from model import ROOT,MODEL
 from engine import read,save,parse_graph,write_graph,export,clean
 import search
+from web.gd.service import router_for
+from food_collection import router as collection_router
+from web.gd.catalog import Catalog, Disk
+from web.gd.warm import local_update
 
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app.include_router(router_for("local", Catalog(Disk())))
+app.include_router(collection_router)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost'])
 data=ROOT/'data'
 data.mkdir(exist_ok=True)
@@ -33,8 +38,19 @@ async def protect(request,call_next):
 def index():return FileResponse(ROOT/'index.html')
 @app.get('/ui.js')
 def js():return FileResponse(ROOT/'ui.js',media_type='application/javascript')
+@app.get('/navigation.js')
+@app.get('/tenders.js')
+@app.get('/tenders.css')
+@app.get('/zip-reader.js')
+def shared_asset(request: Request):
+    name=Path(request.url.path).name
+    return FileResponse(ROOT/'web'/('public' if name.endswith('.css') else '')/name,
+                        media_type='text/css' if name.endswith('.css') else 'application/javascript')
 @app.get('/sample')
 def pdf():return FileResponse(ROOT/'sample/longhua.pdf',media_type='application/pdf')
+
+@app.get('/gd/regions.json')
+def regions():return FileResponse(ROOT/'web/gd/regions.json',media_type='application/json')
 
 class Query(BaseModel):
     annex:bool=False
@@ -45,7 +61,6 @@ class Query(BaseModel):
     terms:list[str]=Field(default_factory=list,max_length=5)
 
 def error(e):
-    if isinstance(e,APIError):return 'DeepSeek 调用失败，请检查网络、模型、余额和密钥。状态 '+str(getattr(e,'status_code',None) or '连接异常')
     if isinstance(e,json.JSONDecodeError): return '收到的响应格式异常，请重试'
     if isinstance(e,ValueError):return str(e)[:170]
     return f'处理未完成（{type(e).__name__}），请检查文件、网络后重试'
@@ -98,11 +113,16 @@ def run(root,phase):
 @app.get('/api/jobs')
 def jobs():
     with lock:
-        rows=[meta(f.parent) for f in sorted(data.glob('*/status.json'),key=lambda x:-x.stat().st_mtime) if f.parent.name!='longhua']
+        rows=[dict(meta(f.parent),updated=int(f.stat().st_mtime*1000)) for f in sorted(data.glob('*/status.json'),key=lambda x:-x.stat().st_mtime) if f.parent.name!='longhua']
         return dict(rows=rows,model=MODEL,demo=(data/'longhua/bid.docx').exists())
 
 @app.post('/api/upload')
-def upload(file:UploadFile,project:str=Form('')):
+def upload(file:UploadFile,project:str=Form(''),collectionId:str=Form(''),attachmentId:str=Form(''),collectionSource:str=Form('')):
+    association={}
+    if collectionId:
+        if not re.fullmatch('[a-f0-9]{24}',collectionId) or collectionSource not in ('food','foodcloud') or (attachmentId and not re.fullmatch('[a-f0-9]{64}',attachmentId)):
+            raise HTTPException(400,'采集项目标识无效')
+        association=dict(collectionId=collectionId,attachmentId=attachmentId,collectionSource=collectionSource)
     ext=Path(file.filename or '').suffix.lower()
     if ext not in ['.pdf','.docx'] or file.file.read(4)!=(b'%PDF' if ext=='.pdf' else b'PK\x03\x04'):
         raise HTTPException(400,'请选择有效的 PDF 或 DOCX 文件')
@@ -111,7 +131,7 @@ def upload(file:UploadFile,project:str=Form('')):
     root=data/uuid.uuid4().hex
     root.mkdir()
     with (root/('source'+ext)).open('wb') as fp:shutil.copyfileobj(file.file,fp,1024*1024)
-    save(root/'status.json',dict(id=root.name,file=file.filename,project=project[:250]))
+    save(root/'status.json',dict(id=root.name,file=file.filename,project=project[:250],**association))
     return run(root,'parse')
 
 @app.get('/api/job/{uid}')
@@ -177,5 +197,6 @@ def snippet(uid:str,n:int):
     return pages[n-1]
 
 if __name__=='__main__':
+    threading.Thread(target=local_update, daemon=True).start()
     import uvicorn
     uvicorn.run(app,host='127.0.0.1',port=8765,access_log=False)

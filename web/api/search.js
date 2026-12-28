@@ -1,3 +1,4 @@
+import {protectedApi} from '../access.js'
 const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
 async function search(args){
  const headers={Accept:'application/json, text/event-stream','Content-Type':'application/json'}
@@ -29,7 +30,7 @@ export function interpret(q){
  const terms=key.replace(/学校|食堂|医院|小学|中学/g,' $& ').split(/[\s的，,、]+/).filter(Boolean).slice(0,5)
  return {area,days,terms}
 }
-export default async function handler(req,res){
+export async function handleRequest(req,res){
  if(req.method!=='POST'||req.headers['x-bid']!=='web')return res.status(403).end()
  const b=req.body||{}
  if(typeof b.q!=='string'||b.q.length>150)return res.status(400).end()
@@ -43,3 +44,4 @@ export default async function handler(req,res){
  try{return res.json({...await search(args),terms,area,days,page,annex})}
  catch(e){console.warn('Search unavailable',e.name);return res.status(502).json({detail:'千里马未返回结果，请检查地区、关键词或稍后再试。'})}
 }
+export default protectedApi(handleRequest)

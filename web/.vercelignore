@@ -4,3 +4,5 @@ node_modules
 dist
 test
 *.log
+__pycache__
+**/__pycache__

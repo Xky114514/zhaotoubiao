@@ -91,13 +91,14 @@ progress{width:100%;accent-color:var(--sea);margin:15px 0}
 #toast{position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#173e42;color:white;z-index:10;padding:11px 25px;border-radius:10px}
 @media(max-width:1050px){aside{width:180px}main{margin-left:180px}.list .item{grid-template-columns:minmax(0,1fr) 95px 90px}.last{display:none}.card{padding:13px;gap:10px}.hero{padding:23px}.editor{display:block}.editor nav{display:none}}
 @media(max-width:800px){aside{position:static;width:auto;flex-direction:row;align-items:center;padding:11px}.brand{margin:0 auto 0 0;font-size:18px;gap:7px}.nav{font-size:13px;padding:8px;gap:4px}.recent,#history,.status,.brand small,.nav svg,header span{display:none}main{margin:0}header{height:50px;justify-content:end}#app{padding:15px 4%}.grid{grid-template-columns:1fr;gap:10px}.searchbox{flex-wrap:wrap}.searchbox input{flex-basis:80%;font-size:14px}.searchbox button{margin-left:auto;padding:7px 12px}.hero{padding:18px 14px}.hero h1,h1{font-size:22px}.hero p{font-size:13px}.list .item{grid-template-columns:1fr auto;padding:15px;gap:5px}.item>:nth-child(3){display:none}.panel:not(.list){padding:16px}.list .head{padding:13px}.chips{gap:5px}.primary,.outline{padding:8px 12px}.tabs{gap:12px}.row,.between{flex-wrap:wrap}}
-</style></head>
+</style><link rel="stylesheet" href="/tenders.css"></head>
 <body><aside><div class="brand"><div class="logo" data-icon="logo"></div><div>标研<small>BID STUDIO</small></div></div>
 <button class="nav" data-act="home"><i data-icon="search"></i>智能搜标</button>
 <button class="nav" data-act="upload"><i data-icon="write"></i>标书编写</button>
+<button class="nav" data-act="records"><i data-icon="clock"></i>分析历史</button>
 <div class="recent">最近任务</div><div id="history"></div>
-<div class="status"><span class="dot"></span>本地工作台<small id="model">DeepSeek</small></div></aside>
-<main><header><span id="crumb">智能搜标</span><button class="outline" data-act="upload"><i data-icon="upload"></i>导入招标文件</button></header>
+<div class="status"><span class="dot"></span>本地工作台<small id="model">观麦 AI 网关</small></div></aside>
+<main><header><button id="back" class="text" data-act="back" hidden><i data-icon="back"></i>返回</button><span id="crumb">智能搜标</span><button class="outline" data-act="upload"><i data-icon="upload"></i>导入招标文件</button></header>
 <div id="app"></div></main>
 <dialog id="modal"></dialog><div id="toast" hidden></div>
-<script src="/ui.js"></script></body></html>
+<script type="module" src="/ui.js"></script></body></html>

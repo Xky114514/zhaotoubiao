@@ -10,5 +10,5 @@ for(const [lib,name] of Object.entries({
  '@tesseract.js-data/chi_sim/4.0.0_best_int/chi_sim.traineddata.gz':'chi_sim.traineddata.gz',
  'pdfjs-dist/LICENSE':'pdf-license.txt','tesseract.js/LICENSE.md':'ocr-license.txt'
 }))await cp('node_modules/'+lib,'dist/tools/'+name,{recursive:true})
-await build({entryPoints:['ui.js'],outdir:'dist',platform:'browser',external:['/tools/*'],bundle:true,minify:true,splitting:true,format:'esm',target:'es2022',legalComments:'eof'})
+await build({entryPoints:['login.js'],outdir:'dist',platform:'browser',external:['/tools/*'],bundle:true,minify:true,splitting:true,format:'esm',target:'es2022',legalComments:'eof'})
 
