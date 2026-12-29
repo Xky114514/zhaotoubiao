@@ -21,6 +21,8 @@ import {
   CalendarDays,
   RefreshCw,
   BadgeCheck,
+  BookOpen,
+  Download,
 } from 'lucide-react'
 import { Modal, Spinner } from './common'
 import { TenderDesk } from './tender-desk'
@@ -212,15 +214,18 @@ function NoticeDetail({ item, task, open, read, busy, star, upload, back }) {
   )
 }
 
-function CompanyForm({ data, submit, busy, sync }) {
-  const p = data.profile,
-    r = p.resources || {}
+function CompanyForm({ data, submit, busy, sync, imported, upload }) {
+  const fields = imported?.fields || {}
+  const p = { ...data.profile, ...fields },
+    r = { ...data.profile.resources, ...fields }
   function save(e) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const fields = {}
     for (const [k, v] of form) {
-      const original = ['refrigeratedVehicles', 'chilled', 'warehouseAreaSqm'].includes(k) ? r[k] : p[k]
+      const original = ['refrigeratedVehicles', 'chilled', 'warehouseAreaSqm'].includes(k)
+        ? data.profile.resources[k]
+        : data.profile[k]
       const prev =
         typeof original === 'boolean'
           ? original
@@ -243,18 +248,30 @@ function CompanyForm({ data, submit, busy, sync }) {
       <div className="pf-profile-head">
         <b>{p.companyName}</b>
         <span>{data.profileSource}</span>
-        {data.company === 'business' && (
+        <button type="button" className="pf-light" onClick={upload} disabled={busy}>
+          <Upload />
+          上传企业材料
+        </button>
+        {data.company === 'business' && !imported && (
           <button type="button" className="pf-light" onClick={sync} disabled={busy}>
             <RefreshCw />
             同步资料
           </button>
         )}
       </div>
+      {imported && (
+        <p role="status" className="pf-import">
+          《{imported.filename}》已存入知识库。
+          {Object.keys(fields).length
+            ? '已预填可识别的字段，请核对后保存。'
+            : '未识别到可填写的字段，可手动补充。'}
+        </p>
+      )}
       <p>
         {p.qualifications?.join('、') || '资质待核实'}
         <br />
         已登记业绩 {p.performanceCount ?? 0} 项{' '}
-        {p.licenseExpiry && ' · 食品经营许可证有效期至 ' + p.licenseExpiry}
+        {data.profile.licenseExpiry && ' · 食品经营许可证有效期至 ' + data.profile.licenseExpiry}
       </p>
       <div className="pf-form-grid">
         {p.canFillLicense && (
@@ -501,6 +518,8 @@ export function Portfolio({ request, noLogin }) {
     [selected, select] = useState(''),
     [mobile, setMobile] = useState(false)
   const [legacy, setLegacy] = useState([])
+  const [files, setFiles] = useState([]),
+    [imported, setImported] = useState(null)
   const file = useRef(null),
     target = useRef(null),
     menuRef = useRef(null)
@@ -527,6 +546,8 @@ export function Portfolio({ request, noLogin }) {
     })
   function switchCompany(key) {
     update({ action: 'board', company: key }, (res) => {
+      setImported(null)
+      setFiles([])
       if (item && res.items.some((x) => x.id === item.id && !x.expired)) {
         select(item.id)
       } else {
@@ -552,6 +573,31 @@ export function Portfolio({ request, noLogin }) {
       document.removeEventListener('keydown', esc)
     }
   }, [])
+  useEffect(() => {
+    if (!data?.nextRun || busy || task || modal) return
+    // Only read the published pool; the server owns scheduling and collection.
+    const due = data.nextRun
+    let live = true,
+      timer
+    async function refresh() {
+      try {
+        const fresh = await request({ action: 'board', company })
+        if (!live) return
+        if (fresh.at >= due || fresh.failed) {
+          setData(fresh)
+          return
+        }
+      } catch {
+        /* Retry reading after a transient disconnect. */
+      }
+      if (live) timer = setTimeout(refresh, 30000)
+    }
+    timer = setTimeout(refresh, Math.max(0, due - Date.now() + 2000))
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [company, data?.nextRun, busy, task, modal])
   const polling = tab === 'work' && !task && !busy && data?.tasks.some(active)
   useEffect(() => {
     if (!polling) return
@@ -609,6 +655,7 @@ export function Portfolio({ request, noLogin }) {
   }
   function upload(item) {
     target.current = item
+    file.current.accept = '.md,.txt,.docx,.pdf' + (item === 'company' ? ',.jpg,.jpeg,.png' : '')
     file.current.click()
   }
   function receive(e) {
@@ -616,19 +663,57 @@ export function Portfolio({ request, noLogin }) {
     e.target.value = ''
     if (!f) return
     run(async () => {
-      if (!/\.md$/i.test(f.name) || f.size > 4000000)
-        throw Error('请上传 UTF-8 编码的 Markdown 文件，最多 100 万字')
-      const markdown = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer())
-      if (!markdown.trim() || markdown.length > 1000000) throw Error('文件为空或超过 100 万字')
+      if (!f.size || f.size > 10 * 1024 * 1024) throw Error('文件为空或超过 10 MB')
+      const content = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result.split(',')[1])
+        reader.onerror = () => reject(Error('读取文件失败'))
+        reader.readAsDataURL(f)
+      })
+      if (target.current === 'company') {
+        const meta = await request({ action: 'uploadCompany', company, filename: f.name, content })
+        setImported(meta)
+        show('profile')
+        return
+      }
       const next = await request({
         action: 'uploadNotice',
         company,
         filename: f.name,
-        markdown,
+        content,
         id: target.current?.id,
       })
       setData(next)
+      show('')
       choose(next.selected)
+    })
+  }
+  function library() {
+    run(async () => {
+      setFiles(await request({ action: 'library', company }))
+      show('library')
+    })
+  }
+  function readEntry(entry, action) {
+    run(async () => {
+      const doc = await request({
+        action: action === 'download' ? 'downloadDocument' : 'readDocument',
+        company,
+        id: entry.id,
+      })
+      if (action === 'download') {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(doc.content), (c) => c.charCodeAt(0))]))
+        a.download = doc.filename
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+      } else if (action === 'apply') {
+        setImported(doc)
+        show('profile')
+      } else {
+        setText(doc.text)
+        show('libraryText')
+      }
     })
   }
   function read(item) {
@@ -696,11 +781,18 @@ export function Portfolio({ request, noLogin }) {
                   <button
                     onClick={() => {
                       toggle(false)
+                      setImported(null)
                       show('profile')
                     }}
                   >
                     企业资料
                     <ChevronRight />
+                  </button>
+                )}
+                {data && (
+                  <button onClick={library}>
+                    知识库
+                    <BookOpen />
                   </button>
                 )}
                 {!noLogin && (
@@ -720,7 +812,7 @@ export function Portfolio({ request, noLogin }) {
         </div>
       </header>
       <main>
-        <input type="file" ref={file} accept=".md" hidden onChange={receive} />
+        <input type="file" ref={file} hidden onChange={receive} />
         {error && !modal && (
           <div className="pf-error" role="alert">
             {error}
@@ -778,18 +870,91 @@ export function Portfolio({ request, noLogin }) {
       </main>
       {modal && (
         <Modal
-          title={{ profile: '企业资料', key: '客户访问凭证', source: '标讯原文' }[modal]}
-          wide={modal === 'source'}
+          title={
+            {
+              profile: '企业资料',
+              key: '客户访问凭证',
+              source: '标讯原文',
+              library: '知识库 · ' + data?.profile.companyName,
+              libraryText: '文档正文',
+            }[modal]
+          }
+          wide={['source', 'library', 'libraryText'].includes(modal)}
           close={() => {
             show('')
             fail('')
           }}
         >
           {modal === 'source' && <pre className="pf-raw">{text}</pre>}
+          {modal === 'libraryText' && (
+            <>
+              <button className="pf-light" onClick={library}>
+                <ArrowLeft />
+                知识库
+              </button>
+              <pre className="pf-raw">{text}</pre>
+            </>
+          )}
+          {modal === 'library' && (
+            <div className="pf-library">
+              <div>
+                <button disabled={busy} onClick={() => upload('company')}>
+                  <Upload />
+                  上传企业材料
+                </button>
+                <button disabled={busy} onClick={() => upload()}>
+                  <Upload />
+                  上传招标文件
+                </button>
+              </div>
+              <p>
+                上传后自动保存原件。支持 PDF、DOCX、TXT 和 Markdown，企业材料也支持 JPG、PNG。每份最多 10 MB。
+              </p>
+              {!files.length && <div className="pf-empty">该企业还没有上传文档</div>}
+              {files.map((x) => (
+                <div key={x.id} className="pf-entry">
+                  <div>
+                    <strong>{x.filename}</strong>
+                    <small>
+                      {x.kind === 'company' ? '企业材料' : '招标文件'} · {clock(x.updated)}
+                      {!x.readable && ' · 仅原件'}
+                    </small>
+                  </div>
+                  {x.kind === 'company' ? (
+                    <button disabled={busy} onClick={() => readEntry(x, 'apply')}>
+                      补充画像
+                    </button>
+                  ) : (
+                    data.items.some((t) => t.id === x.notice && t.ref === x.ref) && (
+                      <button
+                        onClick={() => {
+                          show('')
+                          choose(x.notice)
+                        }}
+                      >
+                        查看拆标
+                      </button>
+                    )
+                  )}
+                  {x.readable && (
+                    <button disabled={busy} onClick={() => readEntry(x, 'view')}>
+                      查看正文
+                    </button>
+                  )}
+                  <button disabled={busy} onClick={() => readEntry(x, 'download')}>
+                    <Download />
+                    原件
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {modal === 'profile' && (
             <CompanyForm
-              key={JSON.stringify(data.profile)}
+              key={JSON.stringify([data.profile, imported])}
               data={data}
+              imported={imported}
+              upload={() => upload('company')}
               busy={busy}
               submit={(profile) => update({ action: 'saveProfile', profile }, () => show(''))}
               sync={() => update({ action: 'syncProfile' })}
@@ -807,6 +972,11 @@ export function Portfolio({ request, noLogin }) {
               <input name="token" placeholder="仅本次会话使用" type="password" />
               <button className="pf-cta">应用</button>
             </form>
+          )}
+          {busy && (
+            <p role="status">
+              <Spinner /> 正在处理
+            </p>
           )}
           {error && (
             <p className="pf-error" role="alert">

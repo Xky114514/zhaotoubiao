@@ -7,6 +7,7 @@ import { check, hash } from './source.js'
 import { atomic, find, get, list, put } from './store.js'
 import { submit } from './bids.js'
 import { assess, parseNotice, presets } from './tender-fit.js'
+import { library, prepareFile, readFileEntry, saveFile } from './knowledge.js'
 
 const text = z.string().trim().min(1).max(160)
 const document = z
@@ -98,6 +99,13 @@ export async function collect({ url = env.BID_FEED_URL, file = env.BID_FEED_FILE
   }
 }
 const pool = () => find('recommendations', env.BID_FEED_URL || env.BID_FEED_FILE ? 'feed' : 'demo')
+// 18:00 Asia/Shanghai = 10:00 UTC. Independent of the host time zone.
+export function nextRun(now = Date.now()) {
+  const day = 86400000,
+    hour = 3600000
+  const today = Math.floor(now / day) * day + 10 * hour
+  return now < today ? today : today + day
+}
 export async function startCollection() {
   async function run() {
     try {
@@ -111,13 +119,15 @@ export async function startCollection() {
       }
     }
   }
-  // Run at 06:00 China time, with a catch-up pass on startup.
+  // Collect on startup as well, so downtime does not cost a whole day.
   function schedule() {
-    const day = 86400000
-    const delay = day - ((Date.now() + 2 * 3600000) % day)
+    const delay = nextRun() - Date.now()
     setTimeout(async () => {
-      await run()
-      schedule()
+      try {
+        await run()
+      } finally {
+        schedule()
+      }
     }, delay).unref()
   }
   await run()
@@ -150,7 +160,8 @@ function applyProfile(board, patch) {
   if (warehouseAreaSqm !== undefined) resources.warehouseAreaSqm = warehouseAreaSqm
   if (
     licenseExpiry !== undefined &&
-    !base.qualifications?.some((q) => /食品经营许可/.test(q.name) && q.valid != null && q.expiryDate)
+    (board.company !== 'business' ||
+      !base.qualifications?.some((q) => /食品经营许可/.test(q.name) && q.valid != null && q.expiryDate))
   ) {
     fields.qualifications = (base.qualifications || []).filter((q) => !/食品经营许可/.test(q.name))
     if (licenseExpiry)
@@ -238,10 +249,15 @@ function view(board) {
       qualifications: p.qualifications?.map((q) => q.name),
       performanceCount: p.performances?.length,
       licenseExpiry: license?.expiryDate,
-      canFillLicense: !license?.expiryDate || license.valid == null || license.source === '手动补充',
+      canFillLicense:
+        board.company !== 'business' ||
+        !license?.expiryDate ||
+        license.valid == null ||
+        license.source === '手动补充',
     },
     source: batch?.id,
     at: batch?.at,
+    nextRun: nextRun(),
     failed: !!batch?.failedAt,
     items: items
       .map(row)
@@ -259,6 +275,10 @@ export const portfolioActions = new Set([
   'saveProfile',
   'syncProfile',
   'noticeText',
+  'uploadCompany',
+  'library',
+  'readDocument',
+  'downloadDocument',
 ])
 export function portfolioTenant(tenant, company) {
   check(
@@ -270,6 +290,18 @@ export function portfolioTenant(tenant, company) {
 export async function portfolioRequest(tenant, body, enqueue) {
   const { action, company = 'yue', id } = body
   const key = portfolioTenant(tenant, company)
+  if (action === 'library') return library(key)
+  if (action === 'readDocument' || action === 'downloadDocument')
+    return readFileEntry(key, id, action === 'downloadDocument')
+  // Parse outside the database transaction and reload the board afterwards.
+  const file =
+    action === 'uploadCompany' || action === 'uploadNotice'
+      ? await prepareFile(key, action === 'uploadCompany' ? 'company' : 'tender', body)
+      : null
+  if (action === 'uploadCompany') {
+    atomic(() => saveFile(file))
+    return { id: file.id, filename: file.filename, fields: file.fields, readable: !!file.text }
+  }
   if (company === 'business' && (action === 'syncProfile' || !find('portfolio', key)))
     await syncBusiness(tenant)
   const board = boardFor(tenant, company)
@@ -287,26 +319,26 @@ export async function portfolioRequest(tenant, body, enqueue) {
     return { markdown: get('notice', item.ref).markdown }
   }
   if (action === 'uploadNotice') {
-    const input = document.safeParse(body.markdown)
-    check(input.success,'请上传含有效正文的 UTF-8 Markdown 文件，最多 100 万字')
-    const markdown = input.data
-    check(typeof body.filename === 'string' && /\.md$/i.test(body.filename), '请上传 Markdown 文件')
-    const title = text.parse(body.filename).replace(/\.md$/i, '')
-    if (id) check(item?.partial, '该标讯已更新，请重新查看')
-    if (item) check(markdown.includes(item.facts.title), '文件与所选项目名称不一致')
-    const parsed = parseSource(
-      { id: hash(markdown), title: item?.facts.title || title, markdown },
-      'upload',
-      key,
-    )
-    if (item) {
-      check(parsed.facts.title === item.facts.title, '文件与所选项目名称不一致')
-      parsed.id = item.id
-      parsed.url = item.url
-    }
-    board.uploads = [parsed, ...board.uploads.filter((x) => x.id !== parsed.id)]
-    refreshCompany(board, pool()?.items || [])
-    return { ...view(get('portfolio', key)), selected: parsed.id }
+    return atomic(() => {
+      const markdown = file.text
+      const title = file.filename.replace(/\.[^.]+$/, '')
+      if (id) check(item?.partial, '该标讯已更新，请重新查看')
+      if (item) check(markdown.includes(item.facts.title), '文件与所选项目名称不一致')
+      const parsed = parseSource(
+        { id: hash(markdown), title: item?.facts.title || title, markdown },
+        'upload',
+        key,
+      )
+      if (item) {
+        check(parsed.facts.title === item.facts.title, '文件与所选项目名称不一致')
+        parsed.id = item.id
+        parsed.url = item.url
+      }
+      board.uploads = [parsed, ...board.uploads.filter((x) => x.id !== parsed.id)]
+      saveFile(file, parsed)
+      refreshCompany(board, pool()?.items || [])
+      return { ...view(get('portfolio', key)), selected: parsed.id }
+    })
   }
   check(item && !item.award, '标讯已更新，请重新查看')
   const tracked = find('tracking', key) || { id: key, stars: [], tasks: [] }

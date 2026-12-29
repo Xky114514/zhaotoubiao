@@ -529,6 +529,42 @@
   color: var(--muted);
   line-height: 1.8;
 }
+.pf-profile-head,
+.pf-library > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pf-library > p {
+  margin: 12px 0 20px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.pf-library .pf-entry {
+  padding: 16px 0;
+  border-top: 1px solid var(--edge);
+}
+.pf-library .pf-entry > div {
+  flex: 1;
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+.pf-entry small {
+  display: block;
+  margin-top: 6px;
+}
+.pf-entry button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.pf-profile .pf-import {
+  background: #ecf7f2;
+  color: var(--green);
+  padding: 10px 14px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
 .pf-profile-head span {
   font-size: 12px;
   color: var(--muted);

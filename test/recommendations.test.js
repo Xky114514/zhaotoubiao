@@ -213,4 +213,104 @@ test('本地客户 API 支持上传、补正文、跨企业权限校验与中标
   const uploaded = await request('uploadNotice', { filename: '配送.md', markdown: example })
   assert.equal(uploaded.items[0].source, 'upload')
   await request('noticeText', { company: 'he', ...target(uploaded.items[0]) }, 400)
+  const content = Buffer.from(
+    '配送区域：深圳、东莞\n冷藏车：3 辆\n最早送达时间：07:30\n联系人：采购经理',
+  ).toString('base64')
+  const inputCompany = { filename: '客户资料.txt', content }
+  const doc = await request('uploadCompany', inputCompany)
+  assert.equal(doc.fields.arrival, '07:30')
+  assert.equal(doc.fields.refrigeratedVehicles, 3)
+  assert.deepEqual(doc.fields.regions, ['深圳', '东莞'])
+  assert.equal((await request('uploadCompany', inputCompany)).id, doc.id)
+  assert.equal((await request('board')).profile.arrival, '06:00')
+  const saved = await request('saveProfile', { profile: doc.fields })
+  assert.equal(saved.items.find((x) => x.facts.title.includes('云溪')).fit.state, 'fail')
+  const library = await request('library')
+  assert.equal(library.length, 3)
+  assert.equal(library.filter((x) => x.kind === 'tender').length, 2)
+  assert.equal((await request('downloadDocument', { id: doc.id })).content, content)
+  assert.match((await request('readDocument', { id: doc.id })).text, /采购经理/)
+  assert.deepEqual(await request('library', { company: 'chen' }), [])
+  await request('downloadDocument', { company: 'chen', id: doc.id }, 400)
+  cookie = null
+  await request('readDocument', { id: doc.id }, 400)
+})
+
+test('北京时间每天 18:00 调度，跨天后不重复同一轮', async () => {
+  const { nextRun } = await import('../core/recommendations.js')
+  const at = Date.parse('2026-12-28T18:00:00+08:00')
+  assert.equal(nextRun(at - 1), at)
+  assert.equal(nextRun(at), at + 86400000)
+  assert.equal(nextRun(at + 3600000), at + 86400000)
+})
+
+test('定时采集跨过北京时间 18 点时发布新判定，查看标讯不触发额外采集', async (t) => {
+  const { startCollection } = await import('../core/recommendations.js')
+  const due = Date.parse('2026-12-28T18:00:00+08:00')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: due - 1000 })
+  env.BID_FEED_URL = 'https://example.invalid/notice.json'
+  t.after(() => {
+    env.BID_FEED_URL = ''
+  })
+  let count = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    count += 1
+    const arrival = count === 1 ? '06:30' : '05:30'
+    return Response.json([
+      { id: 'school', title: '学校采购', markdown: '配送品类：蔬菜。每日 ' + arrival + ' 前送达。' },
+    ])
+  })
+  await scoped({}, async () => {
+    await startCollection()
+    assert.equal((await call('yue')).items[0].fit.state, 'pass')
+    t.mock.timers.tick(999)
+    assert.equal(count, 1)
+    t.mock.timers.tick(1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(count, 2)
+    const newBoard = await call('yue')
+    assert.equal(newBoard.at, due)
+    assert.equal(newBoard.items[0].fit.state, 'fail')
+    assert.equal((await call('he')).items[0].fit.state, 'fail')
+    assert.equal(count, 2)
+    t.mock.timers.tick(86400000)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(count, 3)
+  })
+})
+
+test('文字 PDF 和 Word 提取正文，企业图片仅保留原件', async () => {
+  const { prepareFile } = await import('../core/knowledge.js')
+  const { Document, Packer, Paragraph } = await import('docx')
+  const word = new Document({
+    sections: [{ children: [new Paragraph('供应品类：蔬菜、肉类'), new Paragraph('随车温度记录：可提供')] }],
+  })
+  const doc = await prepareFile('me', 'company', {
+    filename: '企业.docx',
+    content: (await Packer.toBuffer(word)).toString('base64'),
+  })
+  assert.deepEqual(doc.fields.categories, ['蔬菜', '肉类'])
+  assert.equal(doc.fields.temperatureLog, true)
+  const line = 'BT /F1 12 Tf 20 30 Td (School tender 06:30) Tj ET'
+  const pdf =
+    '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n' +
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n' +
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n' +
+    '4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n' +
+    '5 0 obj << /Length ' +
+    line.length +
+    ' >> stream\n' +
+    line +
+    '\nendstream\nendobj\ntrailer << /Root 1 0 R /Size 6 >>\n%%EOF'
+  const parsed = await prepareFile('me', 'tender', {
+    filename: '标书.pdf',
+    content: Buffer.from(pdf).toString('base64'),
+  })
+  assert.match(parsed.text, /School tender 06:30/)
+  const image = await prepareFile('me', 'company', {
+    filename: '证照.png',
+    content: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  })
+  assert.deepEqual(image.fields, {})
+  assert.equal(image.text, '')
 })

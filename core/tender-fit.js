@@ -93,12 +93,15 @@ export function parseNotice(markdown, fallbackTitle = '') {
     }
   }
   const title =
-    field(/项目名称\s*[:：]\s*([^|；。]+)/) || fallbackTitle || lines.find((l) => !/^招标(公告|文件)$/.test(l))
+    field(/项目名称\s*[:：]\s*([^|；。]+)/) ||
+    fallbackTitle ||
+    lines.find((l) => !/^招标(公告|文件)$/.test(l))
   const requireLine = (re) => clauses.find((l) => re.test(l)) || ''
   const place = field(
     /(?:项目地点|项目区域|配送区域|配送地点|服务地点|交货地点|采购区域)\s*[:：]\s*([^，。|；]+)/,
   )
-  const delivery = /([01]?\d|2[0-3])[:：]([0-5]\d)\s*(?:前|之前|以前).{0,12}(?:配送|送达|交付|到达)|(?:配送时间|送达时间|最迟送达|送达不得晚于)\s*[:：]?\s*([01]?\d|2[0-3])[:：]([0-5]\d)/
+  const delivery =
+    /([01]?\d|2[0-3])[:：]([0-5]\d)\s*(?:前|之前|以前).{0,12}(?:配送|送达|交付|到达)|(?:配送时间|送达时间|最迟送达|送达不得晚于)\s*[:：]?\s*([01]?\d|2[0-3])[:：]([0-5]\d)/
   const time = requireLine(delivery).match(delivery)
   const vehicle =
     /(?:至少|不少于|不低于|≥)\s*(\d+)\s*辆\s*(?:自有)?冷藏车|冷藏车.{0,8}?(?:至少|不少于|不低于|≥)\s*(\d+)\s*辆/
@@ -124,7 +127,9 @@ export function parseNotice(markdown, fallbackTitle = '') {
       .slice(0, 200),
   }
   const gates = clauses.filter((l) =>
-    /须具备|须具有|必须提供|资格条件[:：]|资格要求[:：]|投标人须|不得少于|不低于|至少|不少于|专门面向|须提供|须持有|投标无效|不接受联合体/.test(l),
+    /须具备|须具有|必须提供|资格条件[:：]|资格要求[:：]|投标人须|不得少于|不低于|至少|不少于|专门面向|须提供|须持有|投标无效|不接受联合体/.test(
+      l,
+    ),
   )
   return {
     title: title?.slice(0, 140),
@@ -241,7 +246,8 @@ export function assess(facts, profile, partial = false) {
     if (!checks.some((c) => c.quote?.includes(gate)))
       checks.push({ label: '其他门槛', state: 'pending', text: '待核实招标文件中的资格要求', quote: gate })
   }
-  if (facts.moreGates) checks.push({label:'其余门槛',state:'pending',text:'资格条款较多，待核查其余要求'})
+  if (facts.moreGates)
+    checks.push({ label: '其余门槛', state: 'pending', text: '资格条款较多，待核查其余要求' })
   if (partial)
     checks.unshift({ label: '文件完整性', state: 'pending', text: '仅有公告摘要，待补正文核实完整资格要求' })
   if (!checks.length)
