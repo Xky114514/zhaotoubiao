@@ -110,6 +110,37 @@ const storage = 'tender-analysis-v1'
 const steps = ['queued', ...stages]
 const names = ['正在排队', '读标分析', '拟定目录', '审核目录']
 async function request(data) {
+  if (hosted && data.company) {
+    if (data.action === 'status') data = { ...data, advance: true }
+    if (data.content?.length > 3500000) {
+      const upload = crypto.randomUUID()
+      const { content, ...meta } = data
+      const parts = Math.ceil(content.length / 3500000)
+      for (let index = 0; index < parts; index++) {
+        await send({
+          action: 'filePart',
+          company: data.company,
+          upload,
+          index,
+          content: content.slice(index * 3500000, (index + 1) * 3500000),
+        })
+      }
+      data = { ...meta, upload, parts }
+    }
+    if (data.action === 'downloadDocument') {
+      const first = await send(data)
+      let part = first,
+        index = 0
+      while (part.more) {
+        part = await send({ ...data, index: ++index })
+        first.content += part.content
+      }
+      return first
+    }
+  }
+  return send(data)
+}
+async function send(data) {
   const token = !noLogin && sessionStorage.getItem('client-key')
   const r = await fetch('/v1/bids', {
     method: 'POST',
@@ -155,8 +186,8 @@ export function AnalysisResult({ result }) {
   )
 }
 export function Customer() {
-  if (hosted || /^#task=[\da-f-]{36}$/i.test(location.hash)) return <LegacyCustomer />
-  return <Portfolio request={request} noLogin={noLogin} />
+  if (/^#task=[\da-f-]{36}$/i.test(location.hash)) return <LegacyCustomer />
+  return <Portfolio request={request} noLogin={hosted || noLogin} />
 }
 function LegacyCustomer() {
   const linkedTask = useRef(hosted ? null : /^#task=([\da-f-]{36})$/i.exec(location.hash)?.[1])

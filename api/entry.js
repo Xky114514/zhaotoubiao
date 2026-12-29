@@ -1,3 +1,4 @@
+import { cloudPortfolio, daily } from '../core/cloud-portfolio.js'
 import { createTrial } from '../core/bids.js'
 import { adminTender } from '../core/cloud-customer.js'
 import { workspaceStep } from '../core/cloud-step.js'
@@ -192,14 +193,24 @@ export default async function handler(req, res) {
     const url = new URL(req.url, 'https://localhost')
     const path = req.query?.path || url.searchParams.get('path') || url.pathname
     const resource = String(path).replace(/^\/?api\//, '')
+    if (resource === 'daily') {
+      if (
+        req.method !== 'GET' ||
+        !process.env.CRON_SECRET ||
+        req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET
+      )
+        return res.status(401).end()
+      return res.json(await daily())
+    }
     const customer = resource === 'customer'
     if (!customer && fromWorkbench) return res.status(403).json({ error: '仅开放工作台分析接口' })
     const requireCustomerKey = production && process.env.BID_REQUIRE_CUSTOMER_KEY === '1'
     const tenant =
-      customer &&
-      (requireCustomerKey ? customerTenant(req.headers.authorization) : 'api:customer')
+      customer && (requireCustomerKey ? customerTenant(req.headers.authorization) : 'api:customer')
     if (customer) {
       if (req.method !== 'POST' || !tenant) return res.status(401).json({ error: '请填写有效的客户访问凭证' })
+      if (req.body?.company !== undefined && !fromWorkbench)
+        return res.json(scrub(await cloudPortfolio(req, res)))
     } else if (production && process.env.BID_REQUIRE_ADMIN_LOGIN === '1' && !authorize(req, res, resource))
       return
     if (resource === 'meta') return res.json(await route('GET', 'meta'))
