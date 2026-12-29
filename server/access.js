@@ -5,6 +5,7 @@ import { put, find } from '../core/store.js'
 import { hash, uid } from '../core/source.js'
 import { wake } from '../core/bids.js'
 import { customerRequest } from '../core/cloud-customer.js'
+import { portfolioActions, portfolioRequest, portfolioTenant } from '../core/recommendations.js'
 import { scrub } from '../core/ledger.js'
 
 const rand = () => randomBytes(32).toString('hex')
@@ -125,6 +126,11 @@ export function access(http) {
         }
       }
       const body = req.body || {}
+      if (portfolioActions.has(body.action)) return res.json(scrub(await portfolioRequest(tenant, body, wake)))
+      if (body.company !== undefined) {
+        if (body.action === 'submit') return deny(400, '请先解析文件再启动做标')
+        tenant = portfolioTenant(tenant, body.company)
+      }
       const result = await customerRequest(
         tenant,
         { ...body, key: req.get('idempotency-key') || body.key },

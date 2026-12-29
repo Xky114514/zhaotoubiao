@@ -9,3 +9,6 @@ dist/
 *.tmp
 .vercel/
 coverage/
+
+.vercel
+.env*

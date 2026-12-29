@@ -4,6 +4,7 @@ import { rolePrompts, roleNames, roleIds } from '../core/roles.js'
 import { summary, settings, saveSettings, probe, issues, updateIssue } from '../core/management.js'
 import { replayCall } from '../core/agents.js'
 import { access } from './access.js'
+import { startCollection } from '../core/recommendations.js'
 import { newRelease, activate, retry, recover } from '../core/bids.js'
 import { coverage } from '../core/document.js'
 import { projectTrace } from '../core/trace.js'
@@ -30,6 +31,7 @@ import { get, message, startTask, live } from '../core/store.js'
 
 export async function app() {
   await seed()
+  await startCollection()
   const http = express()
   http.disable('x-powered-by')
   http.use((req, res, next) => {

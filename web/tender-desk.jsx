@@ -34,14 +34,12 @@ function Processing({ label, failed, onRetry }) {
 }
 
 export function TenderDesk({ bid, request, update, readOnly = false, onDirty }) {
-  const [lot, choose] = useState(''),
-    [err, fail] = useState(''),
+  const [err, fail] = useState(''),
     [sending, lock] = useState(false)
   const [confirmPause, askPause] = useState(false)
   const canPause = onDirty && !readOnly && ['queued', 'running'].includes(bid.status)
   const busy = sending || readOnly
-  const t =
-    bid.packs.find((p) => p.lot === lot) || bid.packs.find((p) => p.state !== 'unselected') || bid.packs[0]
+  const t = bid.packs[0]
   async function act(action, data = {}) {
     if (busy) return false
     lock(true)
@@ -67,23 +65,6 @@ export function TenderDesk({ bid, request, update, readOnly = false, onDirty }) 
           <FileText />
           {bid.filename}
           {bid.offline && <small>离线演示</small>}
-        </div>
-      )}
-      {bid.packs.length > 1 && (
-        <div className="td-flex td-existing">
-          {bid.packs.map((p) => (
-            <button
-              key={p.lot}
-              disabled={sending}
-              aria-pressed={t.lot === p.lot}
-              onClick={() => {
-                choose(p.lot)
-                fail('')
-              }}
-            >
-              {p.lot} · {states[p.state]}
-            </button>
-          ))}
         </div>
       )}
       {canPause && (
@@ -134,16 +115,6 @@ export function TenderDesk({ bid, request, update, readOnly = false, onDirty }) 
           label={bid.error || '正在读取招标文件'}
           onRetry={bid.error && !busy ? () => act('retry') : null}
         />
-      ) : t.state === 'unselected' ? (
-        <div className="td-progress">
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={() => act('selectPackages', { lots: [t.lot] })}
-          >
-            开始分析
-          </button>
-        </div>
       ) : (
         <Review key={t.lot} {...{ bid, t, request, act, fail, err, busy, readOnly, onDirty }} />
       )}
@@ -159,8 +130,8 @@ export function TenderDesk({ bid, request, update, readOnly = false, onDirty }) 
   )
 }
 
-function Outline({ nodes, inspect, records, showRaw }) {
-  const [all, toggle] = useState(false)
+function Outline({ nodes, coverage, inspect, records, showRaw }) {
+  const [all, toggle] = useState(!!coverage)
   const include = new Set()
   for (const node of nodes) {
     if ((node.scope || (/报价|商务|投标函|资格证明/.test(node.title) ? '其他' : '技术')) === '技术')
@@ -178,8 +149,24 @@ function Outline({ nodes, inspect, records, showRaw }) {
               <ChevronRight />
               <span className="td-ordinal">{n.number || n.id}</span>
               {n.title}
+              {n.guidance?.scoreType && (
+                <small style={{ marginLeft: 8, opacity: 0.72 }}>
+                  {n.guidance.scoreType}
+                  {n.guidance.weight ? ' ' + n.guidance.weight : ''}
+                </small>
+              )}
             </summary>
             <div className="td-linked">
+              {!!n.guidance?.evidenceChecklist?.length && (
+                <div style={{ fontSize: 12, color: '#0f766e', padding: '2px 0' }}>
+                  配套佐证：{n.guidance.evidenceChecklist.join('、')}
+                </div>
+              )}
+              {!!n.guidance?.keyPoints?.length && (
+                <div style={{ fontSize: 12, color: '#475569', padding: '2px 0' }}>
+                  {n.guidance.keyPoints[0]}
+                </div>
+              )}
               {records
                 .filter((r) => n.requirements.includes(r.id) || n.factors.includes(r.id))
                 .map((r) => (
@@ -224,7 +211,24 @@ function Outline({ nodes, inspect, records, showRaw }) {
   )
 }
 
-const labels = { requirements: '采购要求', scoring: '评分标准', outline: '技术标目录' }
+const labels = { commercial: '准入核查', requirements: '采购要求', scoring: '评分标准', outline: '技术标目录' }
+
+function admissionReport(report) {
+  const state = { pass: '符合', pending: '待核实', fail: '不符合' }
+  return [
+    { kind: 'heading', level: 1, text: report.customerName + ' · ' + report.verdict.label },
+    { items: [{ text: report.verdict.summary, children: [] }] },
+    {
+      kind: 'table', columns: ['核查项', '招标要求', '企业情况', '判断'], widths: [16, 36, 34, 14],
+      rows: report.qualifications.map(q => ({
+        cells: [q.category, q.requirement, q.actual, state[q.status] || '待核实'], refs: q.refs,
+      })),
+    },
+    { label: '风险提示', style: 'bullet', items: report.risks.map(r => ({
+      label:r.title, text:r.action, children:[], refs:r.refs,
+    })) },
+  ]
+}
 
 function Report({ blocks, source }) {
   const link = (refs) =>
@@ -344,7 +348,9 @@ function Review({ bid, t, request, act, busy, readOnly, fail }) {
   useEffect(() => {
     if (t.state === 'done') select('outline')
   }, [t.state])
-  const docs = data?.reports || {}
+  const docs = data?.commercial
+    ? { commercial: admissionReport(data.commercial), ...data.reports }
+    : data?.reports || {}
   const tab =
     selected === 'outline' && data?.nodes ? selected : docs[selected] ? selected : Object.keys(docs)[0]
   async function inspect(refs) {
@@ -367,7 +373,7 @@ function Review({ bid, t, request, act, busy, readOnly, fail }) {
           : new Blob([reportMarkdown(doc)], { type: 'text/markdown;charset=utf-8' })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
-      a.download = (bid.packs.length > 1 ? t.lot + '-' : '') + labels[tab] + '.' + format
+      a.download = labels[tab] + '.' + format
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 2000)
     } catch (e) {
@@ -477,7 +483,8 @@ function Review({ bid, t, request, act, busy, readOnly, fail }) {
         <div className="rp-scroll" key={tab + history}>
           {tab === 'outline' ? (
             <Outline
-              nodes={data.nodes}
+              nodes={data.complianceOutline?.nodes || data.nodes}
+              coverage={data.complianceOutline?.coverageSummary}
               records={[...data.draft.requirements, ...data.draft.factors]}
               inspect={(r) => inspect(r.refs)}
               showRaw={(ref) => inspect([ref])}

@@ -301,10 +301,9 @@ function Overview({ data, go, query, setQuery, reload, openCreate }) {
                     className={'sort-btn ' + (sort.key === 'tokens' ? 'active' : '')}
                     onClick={() => toggleSort('tokens')}
                   >
-                    Token <ArrowUpDown size={12} />
+                    Token / 费用 <ArrowUpDown size={12} />
                   </button>
                 </th>
-                <th>费用</th>
                 <th>
                   <button
                     className={'sort-btn ' + (sort.key === 'updated' ? 'active' : '')}
@@ -362,8 +361,10 @@ function Overview({ data, go, query, setQuery, reload, openCreate }) {
                       <Status status={x.status} />
                     </td>
                     <td>{elapsed(Math.max(0, x.ms))}</td>
-                    <td>{num(x.usage?.tokens)}</td>
-                    <td>{money(x.usage)}</td>
+                    <td>
+                      <div>{num(x.usage?.tokens)}</div>
+                      <small style={{ color: '#64748b' }}>{money(x.usage)}</small>
+                    </td>
                     <td>{fmt(x.updated)}</td>
                     <td className="sticky-col">
                       <div className="row-actions" onClick={(e) => e.stopPropagation()}>

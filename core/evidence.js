@@ -249,7 +249,7 @@ export function groupRows(rows, max = batchChars) {
   return groups
 }
 export function scopedRows(index, lot) {
-  if (index.wholeDocument && lot === '全项目') return index.rows
+  if (index.wholeDocument || lot === '全项目') return index.rows
   return index.rows.filter((r) => !r.lot.length || r.lot.includes(lot))
 }
 export function locate(rows, refs) {

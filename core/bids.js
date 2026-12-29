@@ -148,7 +148,7 @@ export function createTrial(body, enqueue = wake) {
   )
   return get('project', bid.id)
 }
-export function submit(tenant, body, enqueue = wake, engine = 4, trialRelease = null) {
+export function submit(tenant, body, enqueue = wake, engine = 4, trialRelease = null, profileSnapshot = null) {
   const { key, filename, origin, analysisMode } = z
     .object({
       key: z.string().min(8).max(160),
@@ -188,11 +188,12 @@ export function submit(tenant, body, enqueue = wake, engine = 4, trialRelease = 
       'bid',
       {
         id: p.id,
-        ...(engine === 4 ? newAnalysis(p, body.scope === 'document', mode) : {}),
+        ...(engine === 4 ? newAnalysis(p, true, mode) : {}),
         run: uid(),
         tenant,
         filename,
         ...(origin ? { origin } : {}),
+        ...(profileSnapshot ? { profileSnapshot } : {}),
         created: now(),
         seq: 1,
         status: 'queued',

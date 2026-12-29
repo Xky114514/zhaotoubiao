@@ -1,5 +1,7 @@
 import { buildReports, reportMarkdown } from './reports.js'
-import { runCommercialAnalysis } from './commercial.js'
+import { runCommercialAnalysis, extractAdmissionChecklist } from './commercial.js'
+import { buildScoreStrategy } from './score-strategy.js'
+import { extractBidComposition, buildComplianceSkeleton, enrichOutlineWithScoring } from './outline-pipeline.js'
 import { chapters } from './report-fields.js'
 import { reconcileScoreTables } from './score-table.js'
 import {
@@ -43,19 +45,17 @@ const saveEvent = (b, type, extra = {}) => put('event', { project: b.id, run: b.
 function requireState(test, error = '结果已更新，请刷新后核对') {
   if (!test) throw Object.assign(Error(error), { status: 409 })
 }
-export function newAnalysis(p, wholeDocument = false, analysisMode = 'tech') {
+export function newAnalysis(p, wholeDocument = true, analysisMode = 'tech') {
   put('project', { ...p, engine: 4 })
   const idx = evidenceIndex(p.markdown, p.sections)
-  put('evidence', { id: p.id, wholeDocument, ...idx }, true)
+  put('evidence', { id: p.id, wholeDocument: true, ...idx }, true)
   return { engine: 4, analysisMode, packs: [], phase: 'route', elapsed: 0 }
 }
 function statusOf(b) {
   if (b.phase === 'route' || b.packs.some((x) => x.state === 'running')) return 'running'
-  if (b.packs.every((x) => x.state === 'unselected')) return 'select'
-  const selected = b.packs.filter((x) => x.state !== 'unselected')
-  if (selected.every((x) => x.state === 'done')) return 'done'
+  if (b.packs.length && b.packs.every((x) => x.state === 'done')) return 'done'
   return (
-    ['failed', 'blocked', 'pending', 'confirm'].find((s) => selected.some((x) => x.state === s)) || 'paused'
+    ['failed', 'blocked', 'pending', 'confirm'].find((s) => b.packs.some((x) => x.state === s)) || 'paused'
   )
 }
 const reportTypes = { a2: 'requirements', a3: 'scoring', commercial: 'commercial' }
@@ -440,7 +440,8 @@ async function oneStep(b) {
       id = uid()
     index.sections = headingIndex(rows, get('project', b.id).sections)
     const chunks = retrievalIndex(rows, index.sections)
-    if (index.wholeDocument || !index.lots.length) index.lots = ['全项目']
+    index.wholeDocument = true
+    index.lots = ['全项目']
     a.spans[id] = {
       id,
       kind: 'program',
@@ -450,19 +451,41 @@ async function oneStep(b) {
       ms: Date.now() - start,
       output: { sections: index.sections.length, 索引块数: chunks.length },
     }
+    // 记录并行的资格准入与投标组成骨架提取（不阻塞后续分析，无企业画像时供客户自查）
+    const admStart = Date.now()
+    const admission = extractAdmissionChecklist(rows)
+    const composition = extractBidComposition(rows, requiredItems(rows))
+    const admSpanId = uid()
+    a.spans[admSpanId] = {
+      id: admSpanId,
+      kind: 'program',
+      title: '并行前置 · 资格准入清单与投标组成骨架',
+      status: 'done',
+      started: new Date(admStart).toISOString(),
+      ms: Date.now() - admStart,
+      output: {
+        准入条款数: admission.stats.total,
+        实证证书类: admission.stats.certificateCount,
+        承诺函类: admission.stats.commitmentCount,
+        禁止红线: admission.stats.prohibitionCount,
+        招标文件组成项: composition.items.length,
+      },
+    }
     t.part = 0
     put('evidence', index)
     b.phase = 'packages'
     const mode = b.analysisMode || 'tech'
     const packModes = mode === 'both' ? ['tech', 'commercial'] : [mode]
-    b.packs = index.lots.map((lot) => ({
-      lot,
-      modes: [...packModes],
-      state: index.lots.length === 1 ? 'running' : 'unselected',
-      phase: 'extract',
-      revision: uid(),
-      active: {},
-    }))
+    b.packs = [
+      {
+        lot: '全项目',
+        modes: [...packModes],
+        state: 'running',
+        phase: 'extract',
+        revision: uid(),
+        active: {},
+      },
+    ]
     const routing = finish(
       b,
       t,
@@ -514,6 +537,7 @@ async function oneStep(b) {
             sections: index.sections || proj.sections || [],
             lot: t.lot,
             tenant: b.tenant || 'default',
+            profileSnapshot: b.profileSnapshot,
             configs,
             refreshMcp: !!t.refreshMcp,
             filename: b.origin?.file || b.filename,
@@ -730,8 +754,8 @@ async function oneStep(b) {
       const groups = batches[role]
       const data = {
         sourceVersion: index.version,
-        ...(index.wholeDocument ? { scope: '整份文件统一分析，保留适用范围原文，不拆分采购包。' } : {}),
-        lot: t.lot || '项目',
+        scope: '整份文件统一分析，保留适用范围原文，不拆分采购包。',
+        lot: t.lot || '全项目',
         blocks: groups[part],
         part: part + 1,
         total: groups.length,
@@ -919,7 +943,70 @@ async function oneStep(b) {
   }
   const output = mergePlans(cacheValues(a, 'plan'))
   presentOutline(payload, output.nodes)
-  finish(b, t, a, { ...output, confirmation: t.confirmation, direct: true }, payload)
+
+  // 强串行步骤 ①：先按招标文件《投标文件组成》锁死一级主大纲骨架与材料落点
+  const s1Start = Date.now()
+  const admission = extractAdmissionChecklist(rows)
+  const composition = extractBidComposition(rows, payload.required)
+  const skeleton = buildComplianceSkeleton({
+    composition,
+    admissionChecklist: admission.items,
+    locked: payload.locked,
+  })
+  const s1Id = uid()
+  a.spans[s1Id] = {
+    id: s1Id,
+    kind: 'program',
+    title: '串行步骤① · 搭建合规标书主大纲与材料落点骨架',
+    started: new Date(s1Start).toISOString(),
+    ms: Date.now() - s1Start,
+    status: 'done',
+    output: {
+      骨架来源: composition.source === 'tender_composition' ? '招标文件原版组成' : '标准投标组成',
+      一级模块数: skeleton.roots.length,
+      原文件锁定数: skeleton.lockedRootCount,
+    },
+  }
+
+  // 强串行步骤 ②：在焊死的一级骨架下，对照全量评分表 + 采购需求逐项点对点拆解与应标要点挂载
+  const s2Start = Date.now()
+  const scoreStrategy = buildScoreStrategy({
+    rows,
+    factors: snapshot.draft.factors,
+    overview: snapshot.draft.overview,
+    requirements: snapshot.draft.requirements,
+  })
+  const complianceOutline = enrichOutlineWithScoring({
+    skeleton,
+    modelNodes: output.nodes,
+    factors: snapshot.draft.factors,
+    requirements: snapshot.draft.requirements,
+    scoreStrategy,
+  })
+  const s2Id = uid()
+  a.spans[s2Id] = {
+    id: s2Id,
+    parentId: s1Id,
+    kind: 'program',
+    title: '串行步骤② · 对照评分表点对点拆解与应标要点挂载',
+    started: new Date(s2Start).toISOString(),
+    ms: Date.now() - s2Start,
+    status: 'done',
+    output: {
+      节点总数: complianceOutline.nodes.length,
+      评分项覆盖: `${complianceOutline.coverageSummary.coveredFactors}/${complianceOutline.coverageSummary.totalFactors}`,
+      漏项数: complianceOutline.coverageSummary.missingFactors.length,
+    },
+  }
+  put('attempt', a)
+
+  finish(
+    b,
+    t,
+    a,
+    { ...output, complianceOutline, confirmation: t.confirmation, direct: true },
+    payload,
+  )
   completeOutline(t)
 }
 async function sequential(jobs) {
@@ -1207,15 +1294,7 @@ export function customerAction(b, body) {
     return { value: customerStatus(next), changed: true }
   }
   if (action === 'selectPackages') {
-    check(
-      Array.isArray(body.lots) &&
-        body.lots.length &&
-        body.lots.every((l) => b.packs.some((x) => x.lot === l)),
-      '请选择有效采购包',
-    )
-    if (!b.packs.some((x) => x.state === 'unselected' && body.lots.includes(x.lot)))
-      return respond(customerStatus(b))
-    for (const x of b.packs) if (body.lots.includes(x.lot) && x.state === 'unselected') x.state = 'running'
+    return respond(customerStatus(b))
   } else if (!t) {
     check(action === 'retry' && b.phase === 'route' && b.status === 'failed', '请选择采购包')
     b.error = null
@@ -1242,16 +1321,45 @@ export function customerAction(b, body) {
         : Object.fromEntries(
             [...title.requirements, ...title.factors].map((x) => [x.id, affectedBy(b, t, x, index)]),
           )
+    const admission = extractAdmissionChecklist(rows)
+    const composition = extractBidComposition(rows, requiredItems(rows))
+    const scoreStrategy = buildScoreStrategy({
+      rows,
+      factors: title?.factors || [],
+      overview: title?.overview || [],
+      requirements: title?.requirements || [],
+    })
+    const activeOutline = result && result.confirmation === (snapshot?.id || t.confirmation) ? result : null
+    // 兼容历史已生成的目录版本：若旧版本尚未持久化 complianceOutline，实时串行补算一份（不改原 nodes）
+    const complianceOutline =
+      activeOutline?.complianceOutline ||
+      (activeOutline && title
+        ? enrichOutlineWithScoring({
+            skeleton: buildComplianceSkeleton({
+              composition,
+              admissionChecklist: admission.items,
+              locked: false,
+            }),
+            modelNodes: activeOutline.nodes || [],
+            factors: title.factors || [],
+            requirements: title.requirements || [],
+            scoreStrategy,
+          })
+        : null)
     return respond({
       draft: title,
       reports,
       modes: t.modes || ['tech'],
       commercial: t.commercial || null,
       commercialError: t.commercialError || null,
+      admission,
+      composition,
+      scoreStrategy,
       impact,
       revision: t.revision,
       confirmation: snapshot?.id || t.confirmation,
-      nodes: result && result.confirmation === (snapshot?.id || t.confirmation) ? result?.nodes : null,
+      nodes: activeOutline ? activeOutline.nodes : null,
+      complianceOutline,
       history: related('confirmation', 'project', b.id)
         .filter((r) => r.lot === lot)
         .map(({ id, updated }) => ({ id, updated })),
@@ -1383,11 +1491,16 @@ export function customerAction(b, body) {
             ...(number ? { number } : {}),
             parent,
             scope,
+            ...(n?.rootRole ? { rootRole: String(n.rootRole) } : {}),
+            ...(n?.originLocked ? { originLocked: true } : {}),
+            ...(n?.fromTender ? { fromTender: true } : {}),
+            ...(n?.guidance && typeof n.guidance === 'object' ? { guidance: n.guidance } : {}),
             requirements: Array.isArray(n?.requirements) ? n.requirements : [],
             factors: Array.isArray(n?.factors) ? n.factors : [],
             refs: Array.isArray(n?.refs) ? n.refs : [],
           }
         })
+        const prevCo = prev.output?.complianceOutline
         const saved = put(
           'version',
           {
@@ -1405,7 +1518,13 @@ export function customerAction(b, body) {
             previous: prev.id,
             calls: [],
             input: prev.input,
-            output: { nodes, confirmation: t.confirmation, direct: true, edited: true },
+            output: {
+              nodes,
+              ...(prevCo ? { complianceOutline: { ...prevCo, nodes } } : {}),
+              confirmation: t.confirmation,
+              direct: true,
+              edited: true,
+            },
           },
           true,
         )

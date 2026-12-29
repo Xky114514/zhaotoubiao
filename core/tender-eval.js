@@ -40,10 +40,6 @@ export async function tenderCase(d, stage, configs, results, metrics, score, scr
       }
       let advanced = false
       for (;;) {
-        if (b.status === 'select') {
-          act({ action: 'selectPackages', lots: (d.expected.packs || b.packs).map((t) => t.lot) })
-          continue
-        }
         if (b.status === 'queued' || b.status === 'running') {
           if (slice && advanced) return false
           b = await advanceAnalysis(b, slice)
@@ -62,9 +58,9 @@ export async function tenderCase(d, stage, configs, results, metrics, score, scr
       const versions = list('version').reverse()
       for (const { stage, input, output, config, calls, lot } of versions)
         results.push({ stage, input, output, config, calls, lot })
-      check(b.packs.length && !b.error, b.error || '分包失败')
+      check(b.packs.length && !b.error, b.error || '分析初始化失败')
       const idx = get('evidence', b.id)
-      const packs = b.packs.filter((t) => t.state !== 'unselected')
+      const packs = b.packs
       const entries = packs.flatMap((t) => [...t.draft.requirements, ...t.draft.factors])
       metrics['关键短语覆盖率'] = score(d.expected.terms, (t) =>
         entries.some((r) => contains(r.text, t) || contains(r.quote, t)),

@@ -1,4 +1,5 @@
 import { TenderDesk } from './tender-desk'
+import { Portfolio } from './portfolio'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ArrowUpRight,
@@ -154,6 +155,10 @@ export function AnalysisResult({ result }) {
   )
 }
 export function Customer() {
+  if (hosted || /^#task=[\da-f-]{36}$/i.test(location.hash)) return <LegacyCustomer />
+  return <Portfolio request={request} noLogin={noLogin} />
+}
+function LegacyCustomer() {
   const linkedTask = useRef(hosted ? null : /^#task=([\da-f-]{36})$/i.exec(location.hash)?.[1])
   const [past, setPast] = useState(() => JSON.parse(localStorage.getItem(storage) || '[]'))
   const [bid, setBid] = useState(null),

@@ -7,7 +7,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { env } from './model.js'
 
-const DEFAULT_SANDBOX_PROFILE = {
+export const DEFAULT_SANDBOX_PROFILE = {
   companyName: '粤鲜供应链配送服务有限公司（本地 MCP 联调画像）',
   legalStatus: '存续（有限责任公司）',
   establishedYears: 6,
@@ -187,12 +187,15 @@ export async function fetchCustomerProfile(tenant = 'default', { refresh = false
       const profile = JSON.parse(readFileSync(profileFile, 'utf8'))
       return {
         status: 'live',
-        source: '业务系统企业画像接口',
+        source: '本地企业画像文件',
         syncedAt: `${syncedAt} 已同步`,
         profile,
       }
-    } catch {}
+    } catch {
+      return { status: 'degraded', source: '企业画像文件读取失败', profile: null }
+    }
   }
+  if (profileFile) return { status: 'degraded', source: '企业画像文件不存在', profile: null }
 
   return {
     status: 'sandbox',

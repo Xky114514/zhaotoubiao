@@ -31,81 +31,54 @@ const poll = async (id) => {
 }
 const multi =
   '# 服务招标\n公共条款：按月验收。\n## A包\n### 采购需求\n设备运维服务 30 日交付。\n### 评分办法\n运维方案最高 25 分。\n## B包\n### 采购需求\n配送服务 30 日交付。\n### 评分办法\n配送方案最高 20 分。'
-test('分包原文和报告版本隔离，不允许跨包访问和旧版本覆盖', async () => {
+test('整份文件统一分析（不拆分多标包）、版本隔离与修订追溯', async () => {
   const id = await submit(multi)
-  assert.equal((await poll(id)).status, 'select')
-  await request({ action: 'selectPackages', id, lots: ['A包', 'B包'] })
   const state = await poll(id)
-  const [a, b] = state.packs
-  assert.equal(a.state, 'confirm')
-  assert.equal(b.state, 'confirm')
-  const current = await detail(id, a.lot)
+  assert.equal(state.status, 'confirm')
+  assert.equal(state.packs.length, 1)
+  const [pack] = state.packs
+  assert.equal(pack.lot, '全项目')
+  assert.equal(pack.state, 'confirm')
+  const current = await detail(id, pack.lot)
   assert.ok(!current.nodes)
-  assert.ok(!JSON.stringify(current).includes('配送服务'))
-  await assert.rejects(request({ action: 'source', id, lot: a.lot, ref: 'B10' }), /原文不存在/)
+  assert.ok(JSON.stringify(current).includes('配送服务'))
   await assert.rejects(
-    request({ action: 'confirm', id, lot: a.lot, revision: a.revision }, 'other'),
+    request({ action: 'confirm', id, lot: pack.lot, revision: pack.revision }, 'other'),
     /任务不存在/,
   )
-  await assert.rejects(adminTender(id, { action: 'confirm', lot: a.lot, revision: a.revision }), /客户/)
-  const confirm = { action: 'confirm', id, lot: a.lot, revision: a.revision }
+  await assert.rejects(adminTender(id, { action: 'confirm', lot: pack.lot, revision: pack.revision }), /客户/)
+  const confirm = { action: 'confirm', id, lot: pack.lot, revision: pack.revision }
   const key = (await request(confirm)).packs[0].confirmation
   assert.equal((await request(confirm)).packs[0].confirmation, key)
   assert.equal((await poll(id)).packs[0].state, 'done')
-  const first = await detail(id, a.lot)
+  const first = await detail(id, pack.lot)
   assert.equal(first.confirmation, key)
   assert.equal(first.review, null)
   assert.ok(first.nodes.length)
   assert.deepEqual(
-    (await request({ action: 'analysis', id, lot: a.lot, confirmation: key })).nodes,
+    (await request({ action: 'analysis', id, lot: pack.lot, confirmation: key })).nodes,
     first.nodes,
   )
-  const download = { action: 'export', id, lot: a.lot, confirmation: key, type: 'requirements' }
+  const download = { action: 'export', id, lot: pack.lot, confirmation: key, type: 'requirements' }
   const before = await request(download)
   assert.match(before.markdown, /30 日交付/)
-  await assert.rejects(request({ ...download, lot: b.lot }), /确认记录无效/)
   await assert.rejects(request({ ...download }, 'other'), /任务不存在/)
   const edit = {
     action: 'revise',
     id,
-    lot: b.lot,
-    revision: b.revision,
-    item: 'R2',
-    changes: { text: '配送服务 45 日交付。' },
+    lot: pack.lot,
+    revision: first.revision,
+    item: first.draft.requirements[0].id,
+    changes: { text: '按月验收并提交记录。' },
   }
   await request(edit)
   await assert.rejects(request(edit), /已更新/)
-  const changed = await poll(id)
-  assert.equal(changed.packs[0].confirmation, key)
-  assert.ok((await detail(id, b.lot)).draft.issues.some((x) => x.level === '阻断'))
-  assert.equal(changed.packs[1].state, 'confirm')
-  assert.ok(
-    (await request({ action: 'export', id, lot: b.lot, type: 'requirements' })).markdown.includes(
-      '45 日交付',
-    ),
-  )
-  const latest = await detail(id, a.lot)
-  const shared = {
-    action: 'revise',
-    id,
-    lot: a.lot,
-    item: 'R1',
-    changes: { text: '按月验收。' },
-    revision: latest.revision,
-    shared: latest.impact.R1,
-  }
-  assert.deepEqual(
-    shared.shared.map((x) => x.lot),
-    [b.lot],
-  )
-  await request(shared)
   const revised = await poll(id)
   assert.ok(!revised.packs[0].confirmation)
-  for (const t of revised.packs)
-    assert.equal((await detail(id, t.lot)).draft.requirements[0].text, '按月验收。')
+  assert.equal((await detail(id, pack.lot)).draft.requirements[0].text, '按月验收并提交记录。')
   await assert.rejects(request(confirm), /已更新/)
   assert.deepEqual(await request(download), before)
-  const old = await request({ action: 'analysis', id, lot: a.lot, confirmation: key })
+  const old = await request({ action: 'analysis', id, lot: pack.lot, confirmation: key })
   assert.ok(old.nodes.length)
   assert.ok(old.draft.requirements[0].text.startsWith('公共'))
 })
@@ -130,7 +103,7 @@ test('跨页续表、原始数字保留、两份导出与同层目录', async ()
     '- （3）项目详细报价',
   ].join('\n')
   const id = await submit(md),
-    lot = 'B包'
+    lot = '全项目'
   assert.equal((await poll(id)).status, 'confirm')
   const d = await detail(id, lot)
   const f = d.draft.factors[0]
@@ -226,14 +199,12 @@ test('更正仅作用于目标包，旧值和原评分条件仍可追溯', async
   assert.ok(b.some((x) => x.text === '30 日以内得 5 分。'))
   assert.ok(!idx.pages.length)
   const id = await submit(md)
-  await poll(id)
-  await request({ id, action: 'selectPackages', lots: ['A包', 'B包'] })
-  await poll(id)
-  const x = (await detail(id, 'A包')).draft,
-    y = (await detail(id, 'B包')).draft
-  assert.ok(!x.requirements[0].superseded)
-  assert.ok(y.requirements[0].superseded)
-  assert.ok(y.issues.some((i) => i.message.includes('原评分条件') && i.level === '待核'))
+  const st = await poll(id)
+  assert.equal(st.packs.length, 1)
+  assert.equal(st.packs[0].lot, '全项目')
+  const d = (await detail(id, '全项目')).draft
+  assert.ok(d.requirements.some((r) => r.superseded))
+  assert.ok(d.issues.some((i) => i.message.includes('原评分条件') && i.level === '待核'))
 })
 test('禁止错挂、越级、漏列和无依据引用', () => {
   const data = {
@@ -295,7 +266,9 @@ test('两个云端窗口同时轮询只执行一次，其他任务的写入不�
   await first
   assert.equal(count, 1)
   assert.ok(docs['note/1'].ok)
-  assert.equal(docs['bid/' + id].status, 'select')
+  assert.equal(docs['bid/' + id].status, 'running')
+  assert.equal(docs['bid/' + id].packs.length, 1)
+  assert.equal(docs['bid/' + id].packs[0].lot, '全项目')
   assert.ok(!docs['lease/' + id])
 })
 test('云端测评逐步保存，在独立快照中模拟确认，报告校验新旧版本', async () => {
@@ -371,17 +344,16 @@ test('过期的云端执行权不能自动重发未知调用', async () => {
   assert.equal(Object.keys(docs).filter((k) => k.startsWith('call/')).length, 0)
 })
 test('合格制保留门槛，不设置评分时不补零，缺失附件保留诊断且不再要求核对', async () => {
-  const id = await submit(
-    '# 项目\n## A包\n### 采购要求\n每月提交报告。\n### 评审办法\n合格制，不设置评分。\n## B包\n### 服务要求\n每月配送。\n### 评审办法\n评分标准详见附件二。',
-  )
-  await poll(id)
-  await request({ id, action: 'selectPackages', lots: ['A包', 'B包'] })
-  const s = await poll(id)
-  assert.equal(s.packs[0].state, 'confirm')
-  assert.equal(s.packs[1].state, 'confirm')
-  const a = (await detail(id, 'A包')).draft
+  const id1 = await submit('# 项目一\n### 采购要求\n每月提交报告。\n### 评审办法\n合格制，不设置评分。')
+  const s1 = await poll(id1)
+  assert.equal(s1.packs[0].state, 'confirm')
+  const a = (await detail(id1, '全项目')).draft
   assert.ok(a.factors.every((x) => x.points == null && x.weight == null))
-  assert.equal((await detail(id, 'B包')).draft.scoringStatus, '引用附件缺失')
+
+  const id2 = await submit('# 项目二\n### 服务要求\n每月配送。\n### 评审办法\n评分标准详见附件二。')
+  const s2 = await poll(id2)
+  assert.equal(s2.packs[0].state, 'confirm')
+  assert.equal((await detail(id2, '全项目')).draft.scoringStatus, '引用附件缺失')
 })
 test('保留指定二级编号与顺序，禁止在固定格式中补写标题', async () => {
   const md =

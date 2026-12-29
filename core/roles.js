@@ -53,7 +53,11 @@ ${scopeRules}
 3. 剔除说明 excludedNotes：用简明字符串数组逐类说明本次已剔除的非技术评分板块（如商务/资信类的认证情况、同类项目业绩、诚信情况，以及价格分计算方法），便于核对总分构成。
 ${scopeRules}
 只返回 JSON {"method":"原文评审方法或未明确","overview":[{"评分章节名称":"技术部分","技术分总分/权重":"75% (75 分)","技术标合格线":"未明确","是否分标包":"未明确","暗标/明标要求":"未明确","refs":["B1"]}],"items":[{"kind":"技术","text":"@原文","refs":["B2"],"points":100,"weight":15,"units":["货源、采购渠道"],"details":{"原编号":"1","评审因素":"配送服务方案","评审维度":"方案内容完整性及质量评价","是否暗标":"未明确","是否强制":"未明确","来源位置":"评标信息表序号 2-1"}}],"excludedNotes":["商务/资信类：已剔除认证情况、同类项目业绩情况及诚信情况评分","价格类：已剔除价格分计算方法"],"moreSections":[],"gaps":[],"excluded":[]}。`,
-  plan: '根据已生成的 requirements、factors 和指定目录 required 编制精炼、清晰的技术标目录。保留文件指定的组成名称、顺序及层级；仅在技术响应大章下按食材配送常见方案结构细化简明二三级章节标题（每条标题精炼在 4-24 字以内，严禁把采购要求或评分细则的长段原文塞进标题）。报价、资格、纯商务等非技术章节标记为 scope:"其他"，不展开。父节点先列出，parent 填父节点的 id。输出 {"nodes":[{"id":"N1","title":"配送服务方案","scope":"技术","parent":null,"requirements":["R1"],"factors":["F1"],"refs":["B1"]}]}。不得把招标文件目录当投标目录。',
+  plan: `【合规标书三级大纲与应标要点 · 两步串行规范】
+本系统专注对招标文件进行评标拆解与应标指导（不撰写标书正文）。请严格按以下两步规范编制目录，不得把招标文件目录当投标目录：
+第一步（锁死合规主框架）：一级标题必须 100% 沿用招标文件《投标文件组成 / 标书格式》（required）列明的模块名称与先后顺序，严禁自行删减、合并或调换一级顺序；基础信息表下挂营业执照等资格证明，自带模板的承诺函原位响应，无模板承诺函归入“其他说明/认证情况”，附加/补充材料统一放至文末指定位置。
+第二步（对照评分表点对点拆解）：在对应一级模块下，将评分表每一个得分项拆为二级标题（高权重板块优先细化、零漏项），再拆出三级细分应答点或佐证材料挂靠点；每条标题精炼在 4-24 字以内，严禁把招标原文长段塞进标题。报价、资格、纯商务等非技术模块标记 scope:"其他"，技术响应模块标记 scope:"技术"。
+父节点先列出，parent 填父节点 id；可为重要节点附简明 guidance（{"scoreType":"客观分|主观分|准入门槛|补充加分","weight":"权重或分值","keyPoints":["应标要点"],"evidenceChecklist":["配套佐证"]}）。输出紧凑合法 JSON：{"nodes":[{"id":"N1","title":"资格证明文件","scope":"其他","parent":null,"requirements":[],"factors":[],"refs":["B1"]}]}。`,
 }
 export const roleIds = Object.keys(rolePrompts)
 const selectionTasks = {
@@ -472,6 +476,7 @@ function formatOutline(raw) {
       requirements: ids(entry?.requirements),
       factors: ids(entry?.factors),
       refs: ids(entry?.refs),
+      ...(entry?.guidance && typeof entry.guidance === 'object' ? { guidance: entry.guidance } : {}),
     })
     seen.add(id)
   }
